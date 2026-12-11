@@ -482,6 +482,7 @@
   $("simulate").onclick = () => act(() => api("/api/simulate-cancellation", { lang }));
   $("lang").onclick = () => { lang = lang === "ar" ? "en" : "ar"; localStorage.setItem("lang", lang); applyLang(); if (snap) { $("clock").textContent = fmtClock(snap.clock); renderAll(); } };
 
+  window.tpRefresh = refresh;  // used by /story
   applyLang();
   refresh();
   setInterval(refresh, 1000);

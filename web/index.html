@@ -98,6 +98,7 @@
   <input id="file" type="file" accept="image/*" hidden>
 </dialog>
 <div id="toast" class="toast" role="alert" hidden></div>
+<script>/* inside /story only: answers come from the recording, not the agent */ try { if (parent !== window && parent.tpStory) window.fetch = parent.tpStory; } catch { /* other site */ }</script>
 <script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
 </body>
