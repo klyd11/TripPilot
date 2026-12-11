@@ -30,10 +30,11 @@ RUNTIME_ARN = os.getenv(
 SESSION_FILE = config.ROOT / ".state" / "agentcore_session.txt"
 PHRASES = {
     "en": {"confirm_trip": "Yes, book it", "confirm_booking": "Yes, book it", "rebook": "Yes, rebook me",
-           "cancel_booking": "Yes, refund me", "cancel_booking_kit": "Yes, cancel it", "no": "Not now",
-           "simulate": "Simulate airline cancellation", "reset": "Reset demo"},
+           "cancel_booking": "Yes, refund me", "cancel_booking_kit": "Yes, cancel it", "cancel_trip": "Yes, cancel it",
+           "no": "Not now", "simulate": "Simulate airline cancellation", "reset": "Reset demo"},
     "ar": {"confirm_trip": "نعم، احجز", "confirm_booking": "نعم، احجز", "rebook": "نعم، أعد حجزي",
-           "cancel_booking": "نعم، استرد المبلغ", "cancel_booking_kit": "نعم، تابع", "no": "ليس الآن",
+           "cancel_booking": "نعم، استرد المبلغ", "cancel_booking_kit": "نعم، تابع", "cancel_trip": "نعم، ألغِ الحجز",
+           "no": "ليس الآن",
            "simulate": "محاكاة إلغاء شركة الطيران", "reset": "إعادة ضبط العرض"},
 }
 

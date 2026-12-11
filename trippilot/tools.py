@@ -755,6 +755,59 @@ def cancel_booking(ctx: Ctx, booking_id: str) -> dict:
             "summary": f"Cancelled {booking_id}; refund {fmt(r['amount'], r['currency'])} (simulated)"}
 
 
+# ---------------------------------------------------------------- traveler cancels the whole trip (approval-gated)
+
+def _trip_refunds(ctx: Ctx, trip_id: str) -> tuple[list[dict], list[dict], str]:
+    bs = [b for b in _trip_bookings(ctx, trip_id) if b["status"] in ACTIVE + ("AIRLINE_CANCELLED",)]
+    now = ctx.now()
+    lines = []
+    for b in bs:
+        r = compute_refund(b, now)
+        label = b["flight_number"] if b["type"] == "flight" else b["name"]
+        lines.append({"booking_id": b["booking_id"], "item": label, "status": b["status"], **r})
+    key = total_key(sum_by_currency([(x["currency"], D(x["amount"])) for x in lines]))
+    return bs, lines, key
+
+
+def propose_trip_cancellation(ctx: Ctx, trip_id: str) -> dict:
+    """Show what cancelling the whole trip refunds now, and an approval card. Does not cancel."""
+    _guard_readonly(ctx)
+    bs, lines, key = _trip_refunds(ctx, trip_id)
+    if not bs:
+        return {"already_cancelled": True, "trip_id": trip_id, "summary": f"Trip {trip_id} has nothing left to cancel"}
+    totals = sum_by_currency([(x["currency"], D(x["amount"])) for x in lines])
+    text = " + ".join(fmt(v, c) for c, v in totals.items()) or "nothing"
+    card = {"title_key": "cancel_trip", "action": "cancel_trip", "target_id": trip_id, "lines": [
+        {"key": "cancel_items", "value": [f"{x['item']}: refund {fmt(x['amount'], x['currency'])} ({x['reason']})" for x in lines]},
+        {"key": "total", "value": f"Total refund {text}"}]}
+    approvals.propose(ctx.state, ctx.traveler_id, "cancel_trip", trip_id, key, {}, card)
+    return {"awaiting_approval": "cancel_trip", "trip_id": trip_id, "refunds": lines, "total_refund": text,
+            "summary": f"Proposed cancelling trip {trip_id}; refund {text}; waiting for approval"}
+
+
+@_serialized
+def cancel_trip(ctx: Ctx, trip_id: str) -> dict:
+    """Cancel every active booking of the trip after the traveler approved the exact refund total."""
+    bs, lines, key = _trip_refunds(ctx, trip_id)
+    if not bs:
+        return {"already_cancelled": True, "trip_id": trip_id, "summary": f"Trip {trip_id} is already cancelled; nothing was changed"}
+    _guard_readonly(ctx)
+    try:
+        approvals.consume(ctx.state, ctx.traveler_id, "cancel_trip", trip_id, key, {})
+    except approvals.ApprovalError as e:
+        raise ToolError(str(e)) from e
+    now = ctx.now()
+    done = []
+    for b, x in zip(bs, lines):
+        r = {k: x[k] for k in ("amount", "currency", "reason")}
+        if _set_status(ctx, b, b["status"], status="CANCELLED", refund=r, cancelled_at=now.isoformat()):
+            done.append(x)
+    totals = sum_by_currency([(x["currency"], D(x["amount"])) for x in done])
+    text = " + ".join(fmt(v, c) for c, v in totals.items()) or "nothing"
+    return {"cancelled": True, "trip_id": trip_id, "refunds": done, "total_refund": text,
+            "summary": f"Cancelled trip {trip_id} (simulated); refund {text}"}
+
+
 # ---------------------------------------------------------------- demo control (server only, not agent tools)
 
 def simulate_airline_cancellation(ctx: Ctx) -> dict:

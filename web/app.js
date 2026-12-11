@@ -124,7 +124,7 @@
       if (ln.value == null) return;
       dl.append(el("dt", { text: t(LABEL[ln.key] || ln.key) }), el("dd", {}, Array.isArray(ln.value) ? el("ul", {}, ln.value.map((v) => el("li", {}, num(v)))) : num(String(ln.value))));
     });
-    const yes = { confirm_trip: "yes", rebook: "yes_rebook", cancel_booking: "yes_refund" }[p.action] || "yes";
+    const yes = { confirm_trip: "yes", rebook: "yes_rebook", cancel_booking: "yes_refund", cancel_trip: "yes_cancel", cancel_booking_kit: "yes_cancel" }[p.action] || "yes";
     const bY = el("button", { type: "button", class: "yes", id: "btn-yes", text: t(yes) });
     const bN = el("button", { type: "button", class: "no", id: "btn-no", text: t("no") });
     bY.disabled = bN.disabled = snap.busy;

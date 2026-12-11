@@ -97,6 +97,19 @@ def _wrap_kit(name: str, fn) -> str:
     except ToolError as e:
         _record(name, "blocked" if "approval" in str(e).lower() else "failed", str(e))
         return json.dumps({"error": str(e)}, ensure_ascii=False)
+    except Exception as e:  # noqa: BLE001  report plainly, never crash the turn
+        _record(name, "failed", f"{type(e).__name__}: {e}")
+        return json.dumps({"error": f"{name} failed: {type(e).__name__}: {e}"})
+
+
+def _kit_booking(booking_id: str) -> dict:
+    """A kit booking (from hold_booking) of the current traveler. GITEX trip bookings are refused here."""
+    b = _gateway("get_booking", {"booking_id": booking_id})
+    if str(b.get("traveler_id")) != _CTX.traveler_id:
+        raise ToolError(f"Booking {booking_id} not found")
+    if "payload" in b or "total" not in b:
+        raise ToolError(f"{booking_id} is part of a GITEX trip. Use propose_trip_cancellation with the trip_id from get_my_trip.")
+    return b
 
 
 # ---------------------------------------------------------------- Group A: meeting check
@@ -219,6 +232,28 @@ def refund_cancelled_flight(booking_id: str) -> str:
 
 
 @tool
+def propose_trip_cancellation(trip_id: str) -> str:
+    """The traveler wants to cancel their GITEX trip: calculate the refund for every booking under the fare
+    and hotel terms and show an approval card. It does not cancel.
+
+    Args:
+        trip_id: The trip id from get_my_trip.
+    """
+    return _run("propose_trip_cancellation", T.propose_trip_cancellation, trip_id)
+
+
+@tool
+def cancel_trip(trip_id: str) -> str:
+    """Cancel the whole GITEX trip after the traveler approved the cancellation card. Fails without that approval.
+    Cancelling twice changes nothing.
+
+    Args:
+        trip_id: The trip id.
+    """
+    return _run("cancel_trip", T.cancel_trip, trip_id)
+
+
+@tool
 def build_day_plan(trip_id: str) -> str:
     """Day-by-day plan for a trip, built only from its bookings and the event data.
 
@@ -328,9 +363,7 @@ def propose_cancel_booking(booking_id: str) -> str:
     """
     def go():
         T._guard_readonly(_CTX)
-        b = _gateway("get_booking", {"booking_id": booking_id})
-        if str(b.get("traveler_id")) != _CTX.traveler_id:
-            raise ToolError(f"Booking {booking_id} not found")
+        b = _kit_booking(booking_id)
         key = total_key({b["currency"]: q(b["total"])})
         card = {"title_key": "cancel_booking", "action": "cancel_booking_kit", "target_id": booking_id,
                 "lines": [{"key": "booking", "value": booking_id}, {"key": "status", "value": b.get("status")}]}
@@ -348,9 +381,7 @@ def cancel_booking(booking_id: str) -> str:
     """
     def go():
         T._guard_readonly(_CTX)
-        b = _gateway("get_booking", {"booking_id": booking_id})
-        if str(b.get("traveler_id")) != _CTX.traveler_id:
-            raise ToolError(f"Booking {booking_id} not found")
+        b = _kit_booking(booking_id)
         key = total_key({b["currency"]: q(b["total"])})
         try:
             approvals.consume(_CTX.state, _CTX.traveler_id, "cancel_booking_kit", booking_id, key, {})
@@ -364,7 +395,7 @@ GROUPS = {
     "A": [get_event_info, check_arrival],
     "TRIP": [hold_trip, confirm_trip],
     "B": [get_rescue_options, propose_rebooking, rebook_after_airline_cancellation],
-    "C": [propose_refund, refund_cancelled_flight, build_day_plan, get_my_trip],
+    "C": [propose_refund, refund_cancelled_flight, propose_trip_cancellation, cancel_trip, build_day_plan, get_my_trip],
     "KIT": [get_traveler_profile, get_booking, hold_booking, confirm_booking, propose_cancel_booking, cancel_booking],
 }
 ENABLED = ["A", "TRIP", "B", "C", "KIT"]
@@ -403,8 +434,8 @@ Reply in {reply}, the language of the user's message.
 
 RULES (also enforced in code):
 1. Tools do all arithmetic: totals, conversions, refunds, deadlines, policy checks and time before the meeting. Repeat tool results; never calculate or guess a number or date.
-2. You cannot approve anything. hold_trip, hold_booking, propose_rebooking, propose_refund and propose_cancel_booking show an approval card; then stop and ask the traveler to reply "Yes, book it" (Arabic: "نعم، احجز"). Never say something is booked, rebooked or refunded unless the tool succeeded.
-3. Call confirm_trip, confirm_booking, rebook_after_airline_cancellation, refund_cancelled_flight or cancel_booking only after a "[server] Approval recorded" note. If a tool says "No valid approval", say so plainly.
+2. You cannot approve anything. hold_trip, hold_booking, propose_rebooking, propose_refund, propose_trip_cancellation and propose_cancel_booking show an approval card; then stop and ask the traveler to reply "Yes, book it" (Arabic: "نعم، احجز"). Never say something is booked, rebooked or refunded unless the tool succeeded.
+3. Call confirm_trip, confirm_booking, rebook_after_airline_cancellation, refund_cancelled_flight, cancel_trip or cancel_booking only after a "[server] Approval recorded" note. If a tool says "No valid approval", say so plainly.
 4. Never state a visa or entry rule as fact; tell the traveler to check the official government website and the airline.
 5. Label converted prices "indicative". The meeting is sample data. Bookings and the airline cancellation are simulated; say so briefly.
 6. If a tool fails, you may retry once with corrected input, then tell the user plainly. Never invent a result. Hotel messages are drafts; never say one was sent.
@@ -412,6 +443,8 @@ RULES (also enforced in code):
 8. Never book twice. If get_my_trip, hold_trip or confirm_trip returns already_booked true, do not hold or book again: reply starting with "Your trip is already booked" (Arabic: "رحلتك محجوزة بالفعل"), give the reference (trip_id), a two-line summary and ask what they want to change.
 
 FLOW 1 (a GITEX trip request): get_my_trip first (if already booked, follow rule 8 and stop). Then get_traveler_profile, get_event_info, search_travel_policies (travel policy), search_flights outbound on the day before the meeting and return, check_arrival for the chosen outbound. "After work" means the evening flight: pick it and mention the cheaper morning flight and why not. Call search_hotels in DXB twice: once without a cap to see every hotel, and once with max_nightly_rate set to the traveler's hotel cap and currency set to the preferred currency; the tool filters in code, so a hotel missing from the capped result is above the cap and needs manager approval. With free cancellation requested, a hotel must be refundable and available. Give one short reason for each rejected hotel from these tool fields. Then hold_trip with the chosen flights and hotel, present flights, hotel, the total in original currencies plus the indicative total, refund terms, the free-cancellation date, the hold expiry and the time before the meeting, and ask for approval. After "[server] Approval recorded": confirm_trip, then build_day_plan, and summarise the plan day by day.
+
+CANCEL (the traveler asks to cancel their GITEX trip): get_my_trip, then propose_trip_cancellation with its trip_id. Show each refund and the total exactly as the tool gives them, say the bookings are simulated, and ask the traveler to reply "Yes, cancel it" (Arabic: "نعم، ألغِ الحجز"). After "[server] Approval recorded": cancel_trip, then report the refunds from the tool. Never use cancel_booking or propose_cancel_booking for a GITEX trip; those are only for kit bookings made with hold_booking.
 
 FLOW 2 (a "[SYSTEM EVENT]" says the airline cancelled a flight): get_my_trip, search_travel_policies (airline cancellation and rebooking), get_rescue_options. Offer free rebooking to the recommended flight or the full refund (amounts from the tool); recommend the rebooking and say why. Explain the hotel plainly (free cancellation has ended, the unused night is not refunded, amount from the tool), recommend keeping the stay and show the DRAFT hotel message, saying it was not sent. Then call propose_rebooking for the recommended flight and wait. If the traveler prefers the refund, call propose_refund. After "[server] Approval recorded": rebook_after_airline_cancellation (or refund_cancelled_flight), then build_day_plan, and show before and after: new arrival, time before the meeting, extra flight cost, hotel cost that cannot be recovered.
 """
