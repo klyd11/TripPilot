@@ -1,0 +1,21 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadKitTables",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:Scan", "dynamodb:Query", "dynamodb:DescribeTable"],
+      "Resource": [
+        "arn:aws:dynamodb:us-west-2:297391029647:table/workshop-trippilot-flights",
+        "arn:aws:dynamodb:us-west-2:297391029647:table/workshop-trippilot-hotels",
+        "arn:aws:dynamodb:us-west-2:297391029647:table/workshop-trippilot-travelers"
+      ]
+    },
+    {
+      "Sid": "DemoBookingsAndState",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:Scan", "dynamodb:Query", "dynamodb:DescribeTable"],
+      "Resource": "arn:aws:dynamodb:us-west-2:297391029647:table/workshop-trippilot-bookings"
+    }
+  ]
+}

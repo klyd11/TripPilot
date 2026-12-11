@@ -22,3 +22,10 @@ Thumbs.db
 # deployment output
 cdk.out/
 .build/
+# AgentCore: copy of our package made by deploy/agentcore_deploy.sh, build zips, CLI scratch
+AgentCoreProject/app/TripPilotAgent/trippilot/
+AgentCoreProject/*.zip
+AgentCoreProject/agentcore/.env.local
+node_modules/
+# kit download (contains a signed URL in its own instructions; re-download from the event page)
+setup.sh
