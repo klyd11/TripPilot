@@ -1,0 +1,45 @@
+:root{--ink:#0D1D35;--ink2:#16304F;--main:#00707C;--lite:#8FD3D8;--bad:#E4354B;--ok:#2BB57A;--sun:#F5B83D;--bar:168px}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);color:#fff;font-family:"IBM Plex Sans","IBM Plex Sans Arabic",system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+h1,p{margin:0}
+#stage{position:fixed;inset:0 0 var(--bar) 0;overflow:hidden;background:#F6F8FB}
+#app{border:0;transform-origin:0 0;display:block}
+button,.btn{font:inherit;font-weight:600;min-height:44px;padding:.5rem 1rem;border-radius:12px;border:1px solid #47607F;background:transparent;color:#fff;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+button:hover,.btn:hover{background:var(--ink2)}
+:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.go{background:var(--sun);border-color:var(--sun);color:var(--ink)}.go:hover{background:#FFC957}
+
+.scene{position:fixed;inset:0;z-index:5;background:var(--ink);display:flex;align-items:center;padding:6vh 7vw calc(var(--bar) + 2vh);transition:opacity .6s,visibility .6s}
+.scene.off{opacity:0;visibility:hidden;pointer-events:none}
+.scene .in{max-width:min(1180px,78vw);width:100%}
+.stamp{color:var(--lite);font-weight:600;font-size:clamp(1.05rem,1.5vw,1.6rem);margin-bottom:1.1rem}
+.scene h1{font-size:clamp(2.6rem,6vw,6.4rem);line-height:1.03;font-weight:700;letter-spacing:-.02em;text-wrap:balance}
+.lead{font-size:clamp(1.15rem,1.7vw,1.8rem);line-height:1.45;color:#CBD8E8;margin-top:1.4rem;max-width:34em}
+.scene.bad h1{color:#FF7384}.scene.good h1{color:#6FE0AE}
+#extra{margin-top:2.2rem;display:flex;gap:1rem;flex-wrap:wrap;align-items:center}
+#extra .go{font-size:1.3rem;padding:.8rem 1.8rem}
+.note{color:#A9BBD1;font-size:1rem;flex-basis:100%;max-width:48em;line-height:1.5}
+/* the meeting line: every scene shows how close Sam is to Tuesday 14:00 */
+.line{position:absolute;inset-inline-end:7vw;top:9vh;bottom:calc(var(--bar) + 7vh);width:4px;background:linear-gradient(#2B4769,#2B4769)}
+.line::after{content:"";position:absolute;bottom:0;inset-inline-start:-22px;width:48px;height:5px;background:#fff}
+.line b{position:absolute;bottom:-3.4rem;inset-inline-end:-1.5rem;text-align:end;white-space:nowrap;font-size:1rem;line-height:1.3}
+.line i{position:absolute;inset-inline-start:-11px;top:0;width:26px;height:26px;border-radius:50%;background:var(--sun);transition:top 1.6s cubic-bezier(.6,0,.2,1),background-color .5s}
+.bad .line i{background:var(--bad)}.good .line i{background:var(--ok)}
+
+.phone{width:min(560px,62vw);border:10px solid #050D19;border-radius:34px;overflow:hidden;background:#fff;animation:buzz .5s .2s 3}
+.phone img{display:block;width:100%}
+@keyframes buzz{0%,100%{transform:none}20%{transform:translateX(-9px) rotate(-.8deg)}60%{transform:translateX(9px) rotate(.8deg)}}
+.facts{display:grid;grid-template-columns:repeat(4,auto);gap:0 3.2rem;width:100%;justify-content:start}
+.facts div{border-top:3px solid var(--ok);padding-top:.7rem}
+.facts strong{display:block;font-size:clamp(1.7rem,2.9vw,3rem);line-height:1.15;white-space:nowrap}.facts span{color:#CBD8E8}
+
+#bar{position:fixed;inset:auto 0 0 0;height:var(--bar);z-index:10;background:var(--ink);border-top:1px solid #2B4769;padding:0 2rem}
+.prog{display:flex;gap:6px;padding-top:12px}.prog i{flex:1;height:5px;background:#2B4769;border-radius:3px;transition:background-color .4s}.prog i.on{background:var(--sun)}.prog i.done{background:var(--lite)}
+.row{display:grid;grid-template-columns:200px 1fr auto;gap:2rem;align-items:center;height:calc(100% - 17px)}
+.chap span{display:block;color:var(--lite)}.chap strong{font-size:1.15rem}
+#cap{font-size:clamp(1.15rem,1.55vw,1.7rem);line-height:1.35;font-weight:500;text-wrap:pretty}
+.ctl{display:flex;gap:.5rem;align-items:center}#clock{min-width:3.2rem;text-align:end;color:#A9BBD1}
+.ctl .go{animation:pulse 1.4s infinite}@keyframes pulse{50%{box-shadow:0 0 0 8px rgba(245,184,61,.25)}}
+#cap.turn{color:var(--sun)}
+@media(max-width:1100px){:root{--bar:210px}.row{grid-template-columns:1fr;gap:.5rem;align-content:center}.chap{display:none}.line{display:none}.scene .in{max-width:100%}.facts{grid-template-columns:repeat(2,auto);gap:1.2rem 2rem}#bar{padding:0 1rem}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

@@ -121,6 +121,6 @@ def index():
 
 @app.get("/{page}")
 def page(page: str):
-    if page not in ("ar", "signs", "notice"):
+    if page not in ("ar", "signs", "notice", "story"):
         raise HTTPException(404, "Not found")
     return FileResponse(WEB / f"{page}.html")

@@ -1,7 +1,7 @@
 window.I18N = {
   en: {
     app: "TripPilot for GITEX", demo_clock: "Demo clock", reset: "Reset", simulate: "Simulate airline cancellation",
-    ar_guide: "AR guide", signs: "Stand signs",
+    story: "Story", ar_guide: "AR guide", signs: "Stand signs",
     simulated_banner: "Demo only: bookings and the airline cancellation are simulated. Nothing is really booked or charged.",
     conversation: "Conversation", message_label: "Your message", placeholder: "Ask for a trip to GITEX",
     chat_empty: "Tell TripPilot about your meeting. It finds the flights and hotel, and books only after you say yes.",
@@ -60,7 +60,7 @@ window.I18N = {
   },
   ar: {
     app: "TripPilot لمعرض جيتكس", demo_clock: "ساعة العرض", reset: "إعادة ضبط", simulate: "محاكاة إلغاء شركة الطيران",
-    ar_guide: "دليل الواقع المعزز", signs: "لافتات الأجنحة",
+    story: "القصة", ar_guide: "دليل الواقع المعزز", signs: "لافتات الأجنحة",
     simulated_banner: "عرض تجريبي فقط: الحجوزات وإلغاء شركة الطيران محاكاة. لا يتم حجز أو خصم أي مبلغ فعلي.",
     conversation: "المحادثة", message_label: "رسالتك", placeholder: "اطلب رحلة إلى جيتكس",
     chat_empty: "أخبر TripPilot عن اجتماعك. سيجد لك الرحلات والفندق، ولن يحجز إلا بعد موافقتك.",

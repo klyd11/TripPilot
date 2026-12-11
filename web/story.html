@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The meeting I almost missed - TripPilot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/story.css">
+</head>
+<body>
+<div id="stage"><iframe id="app" title="TripPilot page" allow="camera"></iframe></div>
+
+<section id="scene" class="scene" aria-live="polite">
+  <div class="in">
+    <p class="stamp" id="stamp"></p>
+    <h1 id="title"></h1>
+    <p class="lead" id="lead"></p>
+    <div id="extra"></div>
+  </div>
+  <div class="line" aria-hidden="true"><i id="dot"></i><b>Meeting<br>Tue 14:00</b></div>
+</section>
+
+<footer id="bar" hidden>
+  <div class="prog" id="prog" aria-hidden="true"></div>
+  <div class="row">
+    <div class="chap"><span id="when"></span><strong id="chap"></strong></div>
+    <p id="cap" aria-live="polite"></p>
+    <div class="ctl">
+      <button id="act" class="go" type="button" hidden></button>
+      <button id="next" type="button">Next line</button>
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+      <button id="voice" type="button" aria-pressed="true">Voice on</button>
+      <span id="clock">0:00</span>
+    </div>
+  </div>
+</footer>
+<script src="/static/story.js"></script>
+</body>
+</html>

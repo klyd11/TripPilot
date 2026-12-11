@@ -176,7 +176,10 @@ class AgentCoreService:
         ctx = self.ctx()
         s = self.state.read()
         tid = tools._latest_trip_id(ctx)
-        trip = tools.trip_view(ctx, tid) if tid else None
+        try:
+            trip = tools.trip_view(ctx, tid) if tid else None
+        except tools.ToolError:  # a reset removed the bookings between the two reads
+            tid = trip = None
         pend = approvals.pending(self.state, self.traveler_id)
         runs = sorted(self.runs.values(), key=lambda r: r["started"])
         rescue = next((r for r in reversed(runs) if r["kind"] == "rescue" and r["status"] == "done"), None)

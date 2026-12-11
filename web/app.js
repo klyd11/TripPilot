@@ -197,8 +197,7 @@
     if (!p) return null;
     const b = (p.backups || [])[0], a = p.alternative;
     return el("div", { class: "planb" }, el("strong", { text: t("planb") + ": " }),
-      b ? t("planb_txt", { f: p.flight_number, b: `${b.flight_number} (${day(b.date)})`, d: dur(b.time_before_meeting) }) : t("planb_none", { f: p.flight_number }),
-      " " + t("planb_n", { n: p.backup_count }), a && a.price_difference ? " " + t("planb_alt", { f: `${a.flight_number} (${day(a.date)})`, n: a.backup_count, p: money(a.price_difference) }) : null);
+      b ? t("planb_txt", { f: p.flight_number, b: `${b.flight_number} (${day(b.date)})`, d: dur(b.time_before_meeting) }) : t("planb_none", { f: p.flight_number }));
   }
   function renderTrip() {
     const tr = snap.trip;
