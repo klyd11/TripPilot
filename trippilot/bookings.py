@@ -21,6 +21,15 @@ class MemoryBookings:
         with self._lock:
             self._items[b["booking_id"]] = copy.deepcopy(b)
 
+    def transition(self, booking_id: str, expected_status: str, b: dict) -> bool:
+        """Write b only if the stored booking still has expected_status (compare-and-set)."""
+        with self._lock:
+            cur = self._items.get(booking_id)
+            if not cur or cur["status"] != expected_status:
+                return False
+            self._items[booking_id] = copy.deepcopy(b)
+            return True
+
     def get(self, booking_id: str) -> dict | None:
         with self._lock:
             b = self._items.get(booking_id)
@@ -44,13 +53,26 @@ class DynamoBookings:
     def __init__(self):
         self._table = config.resource("dynamodb").Table(config.ssm_param("bookings-table"))
 
-    def put(self, b: dict) -> None:
-        item = {
+    @staticmethod
+    def _item(b: dict) -> dict:
+        return {
             "booking_id": b["booking_id"], "trip_id": b["trip_id"], "traveler_id": b["traveler_id"],
             "type": b["type"], "status": b["status"], "demo_app": b.get("demo_app", config.APP_TAG),
             "payload": json.dumps(b, ensure_ascii=False),
         }
-        self._table.put_item(Item=item)
+
+    def put(self, b: dict) -> None:
+        self._table.put_item(Item=self._item(b))
+
+    def transition(self, booking_id: str, expected_status: str, b: dict) -> bool:
+        """Conditional write, so two requests at the same moment cannot both change the booking."""
+        try:
+            self._table.put_item(Item=self._item(b), ConditionExpression="#s = :e",
+                                 ExpressionAttributeNames={"#s": "status"},
+                                 ExpressionAttributeValues={":e": expected_status})
+            return True
+        except self._table.meta.client.exceptions.ConditionalCheckFailedException:
+            return False
 
     def get(self, booking_id: str) -> dict | None:
         r = self._table.get_item(Key={"booking_id": booking_id}, ConsistentRead=True).get("Item")

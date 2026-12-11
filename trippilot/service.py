@@ -34,7 +34,7 @@ class Service:
         self.data = data or KitData()
         self.traveler_id = traveler_id
         self.bedrock = bedrock
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
     # The server sets the traveler id. The model never supplies it.
     def ctx(self, run_id: str | None = None) -> tools.Ctx:
@@ -50,7 +50,7 @@ class Service:
             s["transcript"].append({"role": role, "text": text, "kind": kind, "at": datetime.now().isoformat(timespec="seconds")})
         self.state.mutate(fn)
 
-    def _launch(self, kind: str, content: str, lang: str) -> str:
+    def _launch(self, kind: str, content: str, lang: str, readonly: bool = False) -> str:
         with self._lock:
             if self._busy():
                 raise Busy("The agent is still working on the previous request.")
@@ -58,16 +58,18 @@ class Service:
             rec = {"run_id": run_id, "kind": kind, "status": "running", "started": time.time(), "duration_s": None,
                    "reply": None, "error": None, "lang": lang}
             self.state.mutate(lambda d: d["runs"].__setitem__(run_id, rec))
-        threading.Thread(target=self._execute, args=(run_id, content, lang), daemon=True).start()
+        threading.Thread(target=self._execute, args=(run_id, content, lang, readonly), daemon=True).start()
         return run_id
 
-    def _execute(self, run_id: str, content: str, lang: str) -> None:
+    def _execute(self, run_id: str, content: str, lang: str, readonly: bool = False) -> None:
         t0 = time.time()
         reply, error = None, None
         try:
             s = self.state.read()["sessions"].get(SESSION, {})
             history = s.get("messages", [])
-            reply, msgs = agent.run_turn(self.ctx(run_id), history, content, lang, self.bedrock)
+            ctx = self.ctx(run_id)
+            ctx.readonly = readonly
+            reply, msgs = agent.run_turn(ctx, history, content, lang, self.bedrock)
 
             def save(d):
                 sess = d["sessions"].setdefault(SESSION, {"messages": [], "transcript": [], "lang": lang})
@@ -105,15 +107,21 @@ class Service:
             raise ValueError("Message is empty")
         if self._busy():
             raise Busy("The agent is still working on the previous request.")
-        note, recorded = "", None
+        note, recorded, readonly = "", None, False
         pend = approvals.pending(self.state, self.traveler_id)
-        if len(pend) == 1 and approvals.is_explicit_approval(text):
-            recorded = approvals.approve(self.state, self.traveler_id, pend[0]["pending_id"])
-            note = self._approval_note(recorded)
+        if approvals.is_explicit_approval(text):
+            if len(pend) == 1:
+                recorded = approvals.approve(self.state, self.traveler_id, pend[0]["pending_id"])
+                note = self._approval_note(recorded)
+            else:  # an approval with nothing pending: record nothing, and the tools refuse all writes this turn
+                readonly = True
+                note = ("\n\n[server] The traveler sent an approval phrase but nothing is waiting for approval. No approval was "
+                        "recorded and write tools are disabled for this turn. Call get_my_trip and tell the traveler the "
+                        "current state; if the trip is already booked, follow rule 10.")
         elif len(pend) == 1 and approvals.is_refusal(text):
             approvals.reject(self.state, self.traveler_id)
         self._transcript("user", text)
-        run_id = self._launch("chat", text + note, lang)
+        run_id = self._launch("chat", text + note, lang, readonly)
         return {"run_id": run_id, "approval_recorded": bool(recorded)}
 
     @staticmethod
@@ -122,9 +130,10 @@ class Service:
                 "Proceed with exactly that action now.")
 
     def approve(self, pending_id: str | None, lang: str = "en") -> dict:
-        if self._busy():
-            raise Busy("The agent is still working on the previous request.")
-        a = approvals.approve(self.state, self.traveler_id, pending_id)
+        with self._lock:  # a double click: the second request finds nothing pending and fails
+            if self._busy():
+                raise Busy("The agent is still working on the previous request.")
+            a = approvals.approve(self.state, self.traveler_id, pending_id)
         self._transcript("user", "Yes, book it" if lang == "en" else "نعم، احجز", "approval")
         return {"run_id": self._launch("approval", "Yes, I approve." + self._approval_note(a), lang)}
 
@@ -161,7 +170,24 @@ class Service:
         runs = sorted(s["runs"].values(), key=lambda r: r["started"])
         rescue = next((r for r in reversed(runs) if r["kind"] == "rescue"), None)
         sess = s["sessions"].get(SESSION, {})
+        # rescue options are shown only once the agent has actually checked them (a real get_rescue_options event)
+        options = None
+        if trip and rescue and any(e["run_id"] == rescue["run_id"] and e["tool"] == "get_rescue_options" and e["status"] == "ok"
+                                   for e in s["events"]):
+            cancelled = next((f for f in trip["flights"] if f.get("airline_cancelled")), None)
+            if cancelled and cancelled["status"] == "AIRLINE_CANCELLED":
+                try:
+                    options = [{k: o[k] for k in ("flight_id", "flight_number", "date", "depart_at", "arrive_at", "makes_meeting",
+                                                  "time_before_meeting", "minutes_before_meeting")}
+                               for o in tools.get_rescue_options(ctx, cancelled["booking_id"])["options"]]
+                except tools.ToolError:
+                    options = None
+        activity = [{"run_id": r["run_id"], "kind": r["kind"], "status": r["status"], "duration_s": r["duration_s"],
+                     "events": [e for e in s["events"] if e["run_id"] == r["run_id"]]} for r in runs]
+        meeting = tools.event_data()["meeting"]
         return {
+            "rescue_options": options, "activity": activity,
+            "meeting_at": f"{meeting['date']}T{meeting['time']}:00+04:00",
             "clock": s["clock"], "trip": trip, "day_plan": plan,
             "pending": pend[0] if len(pend) == 1 else None,
             "can_simulate": bool(trip and trip["status"] == "Confirmed"),

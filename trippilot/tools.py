@@ -7,14 +7,14 @@ computed here; the model only repeats results.
 from __future__ import annotations
 
 import json
+import threading
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from functools import lru_cache
+from functools import lru_cache, wraps
 
 from . import approvals, config
-from .bookings import MemoryBookings
 from .data_access import KitData
 from .money import D, convert, fmt, num, q, sum_by_currency, total_key
 from .state import State
@@ -32,12 +32,35 @@ class Ctx:
     bookings: object
     traveler_id: str
     run_id: str | None = None
+    readonly: bool = False  # set by the server when an approval phrase arrives with nothing pending
 
     def now(self) -> datetime:
         return self.state.now()
 
 
 ACTIVE = ("HELD", "CONFIRMED")
+BOOKED = ("CONFIRMED", "AIRLINE_CANCELLED")
+_WRITE_LOCK = threading.RLock()
+
+
+def _serialized(fn):
+    """Run write tools one at a time in this process. Conditional writes protect across processes."""
+    @wraps(fn)
+    def inner(*args, **kwargs):
+        with _WRITE_LOCK:
+            return fn(*args, **kwargs)
+    return inner
+
+
+def _guard_readonly(ctx: "Ctx") -> None:
+    if ctx.readonly:
+        raise ToolError("Nothing is waiting for approval, so nothing was held, booked or changed. "
+                        "Tell the traveler the current state and ask what they want to change.")
+
+
+def _set_status(ctx: "Ctx", b: dict, expected: str, **changes) -> bool:
+    """Conditional write: succeeds only if the stored booking still has the expected status."""
+    return ctx.bookings.transition(b["booking_id"], expected, {**b, **changes})
 
 
 @lru_cache(maxsize=1)
@@ -343,7 +366,9 @@ def get_my_trip(ctx: Ctx) -> dict:
     if not tid:
         return {"trip": None, "summary": "No trip yet for this traveler"}
     v = trip_view(ctx, tid)
-    return {"trip": v, "summary": f"Loaded trip {tid}: {v['status']}"}
+    booked = v["status"] in ("Confirmed", "Disrupted", "Rescued")
+    return {"trip": v, "already_booked": booked, "booking_reference": tid if booked else None,
+            "summary": f"Loaded trip {tid}: {v['status']}" + (" (already booked)" if booked else "")}
 
 
 def get_booking(ctx: Ctx, booking_id: str) -> dict:
@@ -364,11 +389,86 @@ def _flight_booking(ctx: Ctx, trip_id: str, leg: str, v: dict, status: str, now:
     }
 
 
+def _trip_span(bs: list[dict]) -> tuple[str, str]:
+    ds = [b["date"] for b in bs if b["type"] == "flight"] + [x for b in bs if b["type"] == "hotel" for x in (b["check_in"], b["check_out"])]
+    return min(ds), max(ds)
+
+
+def _booked_trip_overlapping(ctx: Ctx, start: str, end: str) -> str | None:
+    """The traveler's booked (confirmed) trip whose dates overlap start..end, if any."""
+    trips: dict[str, list[dict]] = {}
+    for b in _mine(ctx):
+        trips.setdefault(b["trip_id"], []).append(b)
+    for tid, bs in trips.items():
+        if any(b["status"] in BOOKED or b.get("rebooked_from") for b in bs):
+            s, e = _trip_span(bs)
+            if s <= end and start <= e:
+                return tid
+    return None
+
+
+def _already_booked(ctx: Ctx, trip_id: str) -> dict:
+    v = trip_view(ctx, trip_id)
+    v["already_booked"] = True
+    v["booking_reference"] = trip_id
+    v["summary"] = f"Trip {trip_id} is already booked ({v['status']}); nothing was changed"
+    return v
+
+
+def _hold_signature(bs: list[dict]) -> tuple:
+    fl = {b["leg"]: (b["flight_id"], b["date"]) for b in bs if b["type"] == "flight"}
+    h = next((b for b in bs if b["type"] == "hotel"), None)
+    return (fl.get("outbound"), fl.get("return"), h and (h["hotel_id"], h["check_in"], h["check_out"]))
+
+
+def _propose_confirm(ctx: Ctx, trip_id: str) -> dict:
+    t = _traveler(ctx)
+    view = trip_view(ctx, trip_id)
+    bs = [b for b in _trip_bookings(ctx, trip_id) if b["status"] == "HELD"]
+    fl = [b for b in bs if b["type"] == "flight"]
+    h = next(b for b in bs if b["type"] == "hotel")
+    card = {
+        "title_key": "confirm_trip", "action": "confirm_trip", "target_id": trip_id,
+        "lines": [
+            {"key": "flights", "value": [f"{b['flight_number']} {b['origin']} to {b['destination']}, {b['date']} {b['depart_at'][11:16]} to {b['arrive_at'][11:16]}" for b in fl]},
+            {"key": "hotel", "value": f"{h['name']}, {h['check_in']} to {h['check_out']} ({h['nights']} nights)"},
+            {"key": "total", "value": view["totals"]["text"] + f" (indicative total {fmt(view['totals']['indicative_total']['amount'], t['preferred_currency'])})"},
+            {"key": "refund_terms", "value": view["refund_terms"]},
+            {"key": "free_cancel_until", "value": view["hotel_free_cancel_until"]},
+            {"key": "hold_expires", "value": view["hold_expires_at"]},
+            {"key": "meeting", "value": view["meeting_check"]["time_before_meeting"] + " before the meeting" if view["meeting_check"] else None},
+        ],
+    }
+    approvals.propose(ctx.state, ctx.traveler_id, "confirm_trip", trip_id, view["totals"]["key"], {}, card)
+    view["needs_manager_approval"] = bool(h.get("needs_manager_approval"))
+    view["awaiting_approval"] = "confirm_trip"
+    return view
+
+
+@_serialized
 def hold_trip(ctx: Ctx, outbound_flight_id: str, outbound_date: str, return_flight_id: str, return_date: str,
               hotel_id: str, check_in: str, check_out: str) -> dict:
-    """Hold both flights and the hotel under one trip_id, then wait for approval. Does not confirm."""
+    """Hold both flights and the hotel under one trip_id, then wait for approval. Does not confirm.
+    One active trip per traveler for the same dates: a booked trip is returned unchanged, an identical hold is reused."""
     t = _traveler(ctx)
     now = ctx.now()
+    start, end = min(outbound_date, check_in), max(return_date, check_out)
+    booked = _booked_trip_overlapping(ctx, start, end)
+    if booked:
+        return _already_booked(ctx, booked)
+    _guard_readonly(ctx)
+    sig = ((outbound_flight_id, outbound_date), (return_flight_id, return_date), (hotel_id, check_in, check_out))
+    held: dict[str, list[dict]] = {}
+    for b in _mine(ctx):
+        if b["status"] == "HELD":
+            held.setdefault(b["trip_id"], []).append(b)
+    for tid, bs in held.items():
+        fresh = all(datetime.fromisoformat(b["hold_expires_at"]) > now for b in bs if b.get("hold_expires_at"))
+        if fresh and _hold_signature(bs) == sig:
+            view = _propose_confirm(ctx, tid)
+            view["reused_existing_hold"] = True
+            view["summary"] = f"Identical hold {tid} already active; reused it, no new booking; waiting for approval"
+            return view
     out_v = _require_flight(ctx, outbound_flight_id, outbound_date)
     ret_v = _require_flight(ctx, return_flight_id, return_date)
     if not (out_v["origin"] == ret_v["destination"] and out_v["destination"] == ret_v["origin"]):
@@ -379,10 +479,10 @@ def hold_trip(ctx: Ctx, outbound_flight_id: str, outbound_date: str, return_flig
     hv = _evaluate_hotel(h, t, check_in, check_out, False, now.date())
     if h["rooms_available"] <= 0:
         raise ToolError(f"{h['name']} is fully booked.")
-    for b in _mine(ctx):  # replace any older hold; confirmed trips stay
-        if b["status"] == "HELD":
-            b["status"] = "RELEASED"
-            _save(ctx, b)
+    approvals.reject(ctx.state, ctx.traveler_id)  # the request changed: drop the old approval card
+    for bs in held.values():  # release the old hold before creating the new one
+        for b in bs:
+            _set_status(ctx, b, "HELD", status="RELEASED", hold_expires_at=None)
     trip_id = _id("TRIP")
     bs = [_flight_booking(ctx, trip_id, "outbound", out_v, "HELD", now), _flight_booking(ctx, trip_id, "return", ret_v, "HELD", now)]
     bs.append({
@@ -397,29 +497,18 @@ def hold_trip(ctx: Ctx, outbound_flight_id: str, outbound_date: str, return_flig
     })
     for b in bs:
         _save(ctx, b)
-    view = trip_view(ctx, trip_id)
-    card = {
-        "title_key": "confirm_trip", "action": "confirm_trip", "target_id": trip_id,
-        "lines": [
-            {"key": "flights", "value": [f"{b['flight_number']} {b['origin']} to {b['destination']}, {b['date']} {b['depart_at'][11:16]} to {b['arrive_at'][11:16]}" for b in bs[:2]]},
-            {"key": "hotel", "value": f"{h['name']}, {check_in} to {check_out} ({hv['nights']} nights)"},
-            {"key": "total", "value": view["totals"]["text"] + f" (indicative total {fmt(view['totals']['indicative_total']['amount'], t['preferred_currency'])})"},
-            {"key": "refund_terms", "value": view["refund_terms"]},
-            {"key": "free_cancel_until", "value": view["hotel_free_cancel_until"]},
-            {"key": "hold_expires", "value": view["hold_expires_at"]},
-            {"key": "meeting", "value": view["meeting_check"]["time_before_meeting"] + " before the meeting" if view["meeting_check"] else None},
-        ],
-    }
-    approvals.propose(ctx.state, ctx.traveler_id, "confirm_trip", trip_id, view["totals"]["key"], {}, card)
-    view["needs_manager_approval"] = not hv["within_cap"]
-    view["awaiting_approval"] = "confirm_trip"
+    view = _propose_confirm(ctx, trip_id)
     view["summary"] = f"Held 2 flights and {h['name']} under {trip_id}; total {view['totals']['text']}; waiting for approval"
     return view
 
 
+@_serialized
 def confirm_trip(ctx: Ctx, trip_id: str, manager_approved: bool = False) -> dict:
     bs = _trip_bookings(ctx, trip_id)
     held = [b for b in bs if b["status"] == "HELD"]
+    if not held and any(b["status"] in BOOKED or b.get("rebooked_from") for b in bs):
+        return _already_booked(ctx, trip_id)  # idempotent: nothing changes, no approval used
+    _guard_readonly(ctx)
     if not held:
         raise ToolError("Nothing on hold to confirm for this trip.")
     now = ctx.now()
@@ -432,11 +521,9 @@ def confirm_trip(ctx: Ctx, trip_id: str, manager_approved: bool = False) -> dict
         approvals.consume(ctx.state, ctx.traveler_id, "confirm_trip", trip_id, key, {})
     except approvals.ApprovalError as e:
         raise ToolError(str(e)) from e
-    for b in held:
-        b["status"] = "CONFIRMED"
-        b["confirmed_at"] = now.isoformat()
-        b["hold_expires_at"] = None
-        _save(ctx, b)
+    wrote = [_set_status(ctx, b, "HELD", status="CONFIRMED", confirmed_at=now.isoformat(), hold_expires_at=None) for b in held]
+    if not any(wrote):  # another request confirmed it first
+        return _already_booked(ctx, trip_id)
     v = trip_view(ctx, trip_id)
     v["summary"] = f"Confirmed trip {trip_id} (simulated booking); total {v['totals']['text']}"
     return v
@@ -566,6 +653,7 @@ def get_rescue_options(ctx: Ctx, booking_id: str) -> dict:
 
 
 def propose_rebooking(ctx: Ctx, booking_id: str, new_flight_id: str, date: str) -> dict:
+    _guard_readonly(ctx)
     b = _booking(ctx, booking_id)
     if not b.get("airline_cancelled") or b["status"] != "AIRLINE_CANCELLED":
         raise ToolError("Only an airline-cancelled flight can be rebooked for free.")
@@ -590,6 +678,7 @@ def propose_rebooking(ctx: Ctx, booking_id: str, new_flight_id: str, date: str) 
 
 
 def propose_refund(ctx: Ctx, booking_id: str) -> dict:
+    _guard_readonly(ctx)
     b = _booking(ctx, booking_id)
     if not b.get("airline_cancelled") or b["status"] != "AIRLINE_CANCELLED":
         raise ToolError("Only an airline-cancelled flight can be refunded through the rescue.")
@@ -604,8 +693,15 @@ def propose_refund(ctx: Ctx, booking_id: str) -> dict:
             "summary": f"Proposed full refund of {fmt(r['amount'], r['currency'])}; waiting for approval"}
 
 
+@_serialized
 def rebook_after_airline_cancellation(ctx: Ctx, booking_id: str, new_flight_id: str, date: str) -> dict:
     old = _booking(ctx, booking_id)
+    if old["status"] == "REBOOKED" and old.get("replaced_by"):  # idempotent: a second approval rebooks nothing
+        new = _booking(ctx, old["replaced_by"])
+        return {"rebooked": True, "already_rebooked": True, "new_booking_id": new["booking_id"],
+                "before_after": ctx.state.read()["flags"].get("rescue_summary"), "trip": trip_view(ctx, old["trip_id"]),
+                "summary": f"Already rebooked to {new['flight_number']} on {new['date']}; nothing was changed"}
+    _guard_readonly(ctx)
     if old["type"] != "flight" or not old.get("airline_cancelled") or old["status"] != "AIRLINE_CANCELLED":
         raise ToolError("Only an airline-cancelled flight can be rebooked for free.")
     v = _require_flight(ctx, new_flight_id, date, old["cabin"], (old["origin"], old["destination"]))
@@ -620,10 +716,9 @@ def rebook_after_airline_cancellation(ctx: Ctx, booking_id: str, new_flight_id: 
     new = _flight_booking(ctx, old["trip_id"], old["leg"], v, "CONFIRMED", now)
     new.update({"amount": old["amount"], "currency": old["currency"], "rebooked_from": booking_id,
                 "airline_cancelled": False, "confirmed_at": now.isoformat(), "carried_over_fare": old["amount"]})
+    if not _set_status(ctx, old, "AIRLINE_CANCELLED", status="REBOOKED", replaced_by=new["booking_id"]):
+        raise ToolError("This flight was already rebooked or refunded by another request; nothing was changed.")
     _save(ctx, new)
-    old["status"] = "REBOOKED"
-    old["replaced_by"] = new["booking_id"]
-    _save(ctx, old)
     after = check_arrival(ctx, new_flight_id, date)
     bs = _trip_bookings(ctx, old["trip_id"])
     impact = _hotel_impact(ctx, bs, parse_date(v["arrive_date"]))
@@ -641,7 +736,9 @@ def rebook_after_airline_cancellation(ctx: Ctx, booking_id: str, new_flight_id: 
             "summary": f"Rebooked to {v['flight_number']} on {date}; extra cost {fmt(0, old['currency'])}; trip rescued (simulated)"}
 
 
+@_serialized
 def cancel_booking(ctx: Ctx, booking_id: str) -> dict:
+    _guard_readonly(ctx)
     b = _booking(ctx, booking_id)
     if b["status"] not in ACTIVE + ("AIRLINE_CANCELLED",):
         raise ToolError(f"Booking {booking_id} is {b['status']} and cannot be cancelled.")
@@ -652,10 +749,8 @@ def cancel_booking(ctx: Ctx, booking_id: str) -> dict:
         approvals.consume(ctx.state, ctx.traveler_id, "cancel_booking", booking_id, key, {})
     except approvals.ApprovalError as e:
         raise ToolError(str(e)) from e
-    b["status"] = "CANCELLED"
-    b["refund"] = r
-    b["cancelled_at"] = now.isoformat()
-    _save(ctx, b)
+    if not _set_status(ctx, b, b["status"], status="CANCELLED", refund=r, cancelled_at=now.isoformat()):
+        raise ToolError("This booking was changed by another request; nothing was cancelled.")
     return {"cancelled": True, "booking_id": booking_id, "refund": r,
             "summary": f"Cancelled {booking_id}; refund {fmt(r['amount'], r['currency'])} (simulated)"}
 
