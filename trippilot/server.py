@@ -14,10 +14,16 @@ app = FastAPI(title="TripPilot for GITEX")
 _svc: Service | None = None
 
 
-def svc() -> Service:
+def svc():
+    """In-process agent by default; the deployed AgentCore agent when TRIPPILOT_AGENT_RUNTIME_ARN is set."""
     global _svc
     if _svc is None:
-        _svc = Service()
+        import os
+        if os.getenv("TRIPPILOT_AGENT_RUNTIME_ARN"):
+            from .remote import RemoteService
+            _svc = RemoteService()
+        else:
+            _svc = Service()
     return _svc
 
 
@@ -42,6 +48,10 @@ def _guard(fn):
         raise HTTPException(409, str(e))
     except (ValueError, approvals.ApprovalError, tools.ToolError) as e:
         raise HTTPException(400, str(e))
+    except Exception as e:
+        if type(e).__name__ == "RemoteError":
+            raise HTTPException(400, str(e))
+        raise
 
 
 @app.get("/api/state")
