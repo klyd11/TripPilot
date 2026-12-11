@@ -15,15 +15,16 @@ _svc: Service | None = None
 
 
 def svc():
-    """In-process agent by default; the deployed AgentCore agent when TRIPPILOT_AGENT_RUNTIME_ARN is set."""
+    """The deployed TripPilotAgent on AgentCore by default. TRIPPILOT_AGENT=local runs the old in-process
+    agent instead (backup only)."""
     global _svc
     if _svc is None:
         import os
-        if os.getenv("TRIPPILOT_AGENT_RUNTIME_ARN"):
-            from .remote import RemoteService
-            _svc = RemoteService()
-        else:
+        if os.getenv("TRIPPILOT_AGENT", "agentcore").lower() == "local":
             _svc = Service()
+        else:
+            from .remote import AgentCoreService
+            _svc = AgentCoreService()
     return _svc
 
 
