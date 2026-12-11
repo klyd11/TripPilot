@@ -3,7 +3,7 @@
 # AgentCore CLI (CDK). Do NOT re-run setup.sh after this: it rewrites main.py and drops our changes.
 # Usage: bash deploy/agentcore_deploy.sh
 set -e
-ROOT=/d/Trippilot
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP=$ROOT/AgentCoreProject/app/TripPilotAgent
 rm -rf "$APP/trippilot"
 cp -r "$ROOT/trippilot" "$APP/trippilot"

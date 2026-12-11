@@ -11,7 +11,9 @@ State (demo clock, pending actions, approvals) and bookings live in the kit's bo
 """
 from __future__ import annotations
 
+import base64
 import json
+import os
 import re
 import threading
 import time
@@ -19,11 +21,11 @@ import uuid
 
 from strands import tool
 
-from trippilot import approvals, tools as T
+from trippilot import approvals, extras as X, tools as T
 from trippilot.bookings import DynamoBookings
 from trippilot.data_access import KitData
 from trippilot.money import q, total_key
-from trippilot.state import DynamoState
+from trippilot.state import DynamoState, LiveSteps
 from trippilot.tools import Ctx, ToolError
 
 DEMO_TRAVELER = "TRV-03"
@@ -37,6 +39,7 @@ _GW = None                 # the kit's Gateway MCP client during a run
 _GW_NAMES: dict[str, str] = {}
 _STEPS: list[dict] = []
 _DATA: KitData | None = None
+_LIVE: LiveSteps | None = None  # steps of the current run, written to DynamoDB for the page
 
 
 def _kit_data() -> KitData:
@@ -50,6 +53,26 @@ def _kit_data() -> KitData:
 
 def _record(name: str, status: str, summary: str) -> None:
     _STEPS.append({"tool": name, "status": status, "summary": summary[:300]})
+    if _LIVE:
+        _LIVE.add(name, status, summary[:300])
+
+
+def _live_hook():
+    """Report the kit's own Gateway tools to the page as they finish (ours report themselves in _record)."""
+    from strands.hooks import AfterToolCallEvent, HookProvider
+
+    ours = {t.tool_name for t in local_tools()}
+
+    class Hook(HookProvider):
+        def register_hooks(self, registry, **_):
+            registry.add_callback(AfterToolCallEvent, self.after)
+
+        def after(self, event):
+            name = event.tool_use["name"].split("___")[-1]
+            if name not in ours and _LIVE:
+                ok = (event.result or {}).get("status", "success") == "success"
+                _LIVE.add(name, "ok" if ok else "failed", "Kit tool through AgentCore Gateway")
+    return Hook()
 
 
 def _run(name: str, fn, *args, **kwargs) -> str:
@@ -154,8 +177,13 @@ def hold_trip(outbound_flight_id: str, outbound_date: str, return_flight_id: str
         check_in: YYYY-MM-DD.
         check_out: YYYY-MM-DD.
     """
-    return _run("hold_trip", T.hold_trip, outbound_flight_id, outbound_date, return_flight_id, return_date,
-                hotel_id, check_in, check_out)
+    res = _run("hold_trip", T.hold_trip, outbound_flight_id, outbound_date, return_flight_id, return_date,
+               hotel_id, check_in, check_out)
+    held = json.loads(res)
+    if held.get("awaiting_approval"):  # always look for a Plan B before the traveler decides
+        held["plan_b"] = json.loads(_run("build_backup_plan", X.build_backup_plan, held["trip_id"]))
+        res = json.dumps(held, ensure_ascii=False)
+    return res
 
 
 @tool
@@ -268,6 +296,56 @@ def get_my_trip() -> str:
     """Load the current traveler's latest GITEX trip: status, bookings, totals, refund terms and the time
     before the meeting. already_booked is true when the trip is confirmed."""
     return _run("get_my_trip", T.get_my_trip)
+
+
+# ---------------------------------------------------------------- our original features
+
+@tool
+def build_backup_plan(trip_id: str) -> str:
+    """Plan B: if the outbound flight of this trip were cancelled, which later flights still make the meeting,
+    compared with the other outbound flight that day. hold_trip already runs this; call it only for questions.
+
+    Args:
+        trip_id: The trip id.
+    """
+    return _run("build_backup_plan", X.build_backup_plan, trip_id)
+
+
+@tool
+def compare_trip_plans(pace: str, budget: float) -> str:
+    """Compare three priced GITEX plans (Saver, Balanced, Premium) with budget, policy, refundability and number
+    of backup flights, and recommend one. Returns the flight, hotel and date arguments for hold_trip.
+
+    Args:
+        pace: relaxed, balanced or packed, as stated by the traveler.
+        budget: Total trip budget in the traveler's preferred currency.
+    """
+    return _run("compare_trip_plans", X.compare_trip_plans, pace, budget)
+
+
+@tool
+def plan_gitex_visits(interests: list[str] = [], pace: str = "", add_stand: str = "") -> str:  # noqa: B006
+    """Match sample GITEX stands to the traveler's interests and place 45-minute visits around the meeting and
+    flights. Call it again after a rescue (no arguments) to move visits that no longer fit, or with add_stand to
+    add one stand. Arguments left empty reuse the earlier plan.
+
+    Args:
+        interests: Up to 3 of: AI, cybersecurity, fintech, health, cloud, robotics. Only what the traveler stated.
+        pace: relaxed (2 a day), balanced (3) or packed (5).
+        add_stand: Optional stand name or id to add, for example LedgerLeaf.
+    """
+    return _run("plan_gitex_visits", X.plan_gitex_visits, interests, pace, add_stand)
+
+
+@tool
+def draft_trip_updates(trip_id: str) -> str:
+    """After a rebooking: draft short messages in English and Arabic to the meeting host and the manager.
+    Nothing is sent.
+
+    Args:
+        trip_id: The trip id.
+    """
+    return _run("draft_trip_updates", X.draft_trip_updates, trip_id)
 
 
 # ---------------------------------------------------------------- the kit's tools, routed through our checks
@@ -396,9 +474,10 @@ GROUPS = {
     "TRIP": [hold_trip, confirm_trip],
     "B": [get_rescue_options, propose_rebooking, rebook_after_airline_cancellation],
     "C": [propose_refund, refund_cancelled_flight, propose_trip_cancellation, cancel_trip, build_day_plan, get_my_trip],
+    "EXTRA": [build_backup_plan, compare_trip_plans, plan_gitex_visits, draft_trip_updates],
     "KIT": [get_traveler_profile, get_booking, hold_booking, confirm_booking, propose_cancel_booking, cancel_booking],
 }
-ENABLED = ["A", "TRIP", "B", "C", "KIT"]
+ENABLED = ["A", "TRIP", "B", "C", "EXTRA", "KIT"]
 
 
 def local_tools() -> list:
@@ -439,14 +518,17 @@ RULES (also enforced in code):
 4. Never state a visa or entry rule as fact; tell the traveler to check the official government website and the airline.
 5. Label converted prices "indicative". The meeting is sample data. Bookings and the airline cancellation are simulated; say so briefly.
 6. If a tool fails, you may retry once with corrected input, then tell the user plainly. Never invent a result. Hotel messages are drafts; never say one was sent.
-7. Do not invent GITEX speakers, sessions, stands or opening hours.
+7. Do not invent GITEX speakers, sessions, stands or opening hours. Stands come only from plan_gitex_visits and are sample data; say so.
+9. Keep replies short: at most about 12 lines. The page already shows the trip, plans, visits, steps and drafts, so give the key facts and the reason, not every detail. Call independent tools together in one step.
 8. Never book twice. If get_my_trip, hold_trip or confirm_trip returns already_booked true, do not hold or book again: reply starting with "Your trip is already booked" (Arabic: "رحلتك محجوزة بالفعل"), give the reference (trip_id), a two-line summary and ask what they want to change.
 
-FLOW 1 (a GITEX trip request): get_my_trip first (if already booked, follow rule 8 and stop). Then get_traveler_profile, get_event_info, search_travel_policies (travel policy), search_flights outbound on the day before the meeting and return, check_arrival for the chosen outbound. "After work" means the evening flight: pick it and mention the cheaper morning flight and why not. Call search_hotels in DXB twice: once without a cap to see every hotel, and once with max_nightly_rate set to the traveler's hotel cap and currency set to the preferred currency; the tool filters in code, so a hotel missing from the capped result is above the cap and needs manager approval. With free cancellation requested, a hotel must be refundable and available. Give one short reason for each rejected hotel from these tool fields. Then hold_trip with the chosen flights and hotel, present flights, hotel, the total in original currencies plus the indicative total, refund terms, the free-cancellation date, the hold expiry and the time before the meeting, and ask for approval. After "[server] Approval recorded": confirm_trip, then build_day_plan, and summarise the plan day by day.
+TRAVEL STYLE: never guess style or interests from name, nationality or gender; use only what the traveler states. If the trip request states a budget and no plan was chosen yet, also call compare_trip_plans with the stated pace (default relaxed) and budget; when the traveler already said which flight they want (for example after work), hold the plan that respects it. "I choose the X plan" means hold that plan with the ids returned by compare_trip_plans. If the request states interests, call plan_gitex_visits after hold_trip. To add a stand, call plan_gitex_visits with add_stand only, then say when the visit is and that the meeting is untouched.
+
+FLOW 1 (a GITEX trip request): get_my_trip first (if already booked, follow rule 8 and stop). Then get_traveler_profile, get_event_info, search_travel_policies (travel policy), search_flights outbound on the day before the meeting and return, check_arrival for the chosen outbound. "After work" means the evening flight: pick it and mention the cheaper morning flight and why not. Call search_hotels in DXB twice: once without a cap to see every hotel, and once with max_nightly_rate set to the traveler's hotel cap and currency set to the preferred currency; the tool filters in code, so a hotel missing from the capped result is above the cap and needs manager approval. With free cancellation requested, a hotel must be refundable and available. Give one short reason for each rejected hotel from these tool fields. Then hold_trip with the chosen flights and hotel, present flights, hotel, the total in original currencies plus the indicative total, refund terms, the free-cancellation date, the hold expiry, the time before the meeting and one line of plan_b from the hold_trip result (the backup flight and its time to spare), and ask for approval. After "[server] Approval recorded": confirm_trip, then build_day_plan, and summarise the plan day by day.
 
 CANCEL (the traveler asks to cancel their GITEX trip): get_my_trip, then propose_trip_cancellation with its trip_id. Show each refund and the total exactly as the tool gives them, say the bookings are simulated, and ask the traveler to reply "Yes, cancel it" (Arabic: "نعم، ألغِ الحجز"). After "[server] Approval recorded": cancel_trip, then report the refunds from the tool. Never use cancel_booking or propose_cancel_booking for a GITEX trip; those are only for kit bookings made with hold_booking.
 
-FLOW 2 (a "[SYSTEM EVENT]" says the airline cancelled a flight): get_my_trip, search_travel_policies (airline cancellation and rebooking), get_rescue_options. Offer free rebooking to the recommended flight or the full refund (amounts from the tool); recommend the rebooking and say why. Explain the hotel plainly (free cancellation has ended, the unused night is not refunded, amount from the tool), recommend keeping the stay and show the DRAFT hotel message, saying it was not sent. Then call propose_rebooking for the recommended flight and wait. If the traveler prefers the refund, call propose_refund. After "[server] Approval recorded": rebook_after_airline_cancellation (or refund_cancelled_flight), then build_day_plan, and show before and after: new arrival, time before the meeting, extra flight cost, hotel cost that cannot be recovered.
+FLOW 2 (a "[SYSTEM EVENT]" says the airline cancelled a flight): get_my_trip, search_travel_policies (airline cancellation and rebooking), get_rescue_options. If it confirms the Plan B named at booking, say so. Offer free rebooking to the recommended flight or the full refund (amounts from the tool); recommend the rebooking and say why. Explain the hotel plainly (free cancellation has ended, the unused night is not refunded, amount from the tool), recommend keeping the stay and show the DRAFT hotel message, saying it was not sent. Then call propose_rebooking for the recommended flight and wait. If the traveler prefers the refund, call propose_refund. After "[server] Approval recorded": rebook_after_airline_cancellation (or refund_cancelled_flight), then plan_gitex_visits with no arguments if visits were planned before, draft_trip_updates and build_day_plan (together in one step). Say which visits moved and that the host and manager drafts are ready and not sent, and show before and after: new arrival, time before the meeting, extra flight cost, hotel cost that cannot be recovered.
 """
 
 
@@ -472,7 +554,7 @@ def _snapshot(ctx: Ctx) -> dict:
 
 
 def handle(payload: dict, context, run_agent):
-    global _CTX, _STEPS
+    global _CTX, _STEPS, _LIVE
     t0 = time.time()
     text = str(payload.get("prompt") or "").strip()
     actor = str(payload.get("actor_id") or "")
@@ -480,7 +562,7 @@ def handle(payload: dict, context, run_agent):
     want_json = payload.get("format") == "json"
     with _LOCK:
         ctx = Ctx(data=_kit_data(), state=DynamoState(traveler), bookings=DynamoBookings(), traveler_id=traveler)
-        lang = _lang(text, ctx)
+        lang = _lang(text, ctx) if text else ("ar" if payload.get("lang") == "ar" else "en")
         ctx.state.mutate(lambda d: d["flags"].__setitem__("lang", lang))
         norm = text.lower().strip(" .!؟?")
         content, kind, note = text, "chat", ""
@@ -491,6 +573,28 @@ def handle(payload: dict, context, run_agent):
             return out if want_json else reply
 
         _STEPS = []
+        _LIVE = LiveSteps(traveler, str(payload.get("run_id") or "")) if payload.get("run_id") else None
+        airline = None  # an airline notice, pasted as text or sent as a photo
+        if payload.get("image_b64"):
+            kind = "scan"
+            try:
+                image = base64.b64decode(payload["image_b64"], validate=True)
+                fmt = str(payload.get("media_type") or "image/jpeg").split("/")[-1].replace("jpg", "jpeg")
+                if fmt not in ("jpeg", "png", "webp") or len(image) > 3_500_000:
+                    raise ValueError("unsupported photo")
+                airline = X.read_notice_photo(image, fmt, os.environ.get("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-5-5"))
+            except Exception as e:  # noqa: BLE001
+                _record("read_airline_message (server)", "failed", f"could not read the photo: {type(e).__name__}")
+                airline = {"readable": False}
+            if not airline["readable"]:
+                return done("تعذّرت قراءة الإشعار. لم يتغير أي حجز. حاول التقاط صورة أوضح." if lang == "ar" else
+                            "I couldn't read that notice, so nothing was changed. Please try a clearer photo.")
+        else:
+            airline = X.parse_airline_message(text)
+        read = None
+        if airline:
+            read = X.match_airline_message(ctx, airline)
+            _record("read_airline_message (server)", "ok" if read["result"] == "rescue" else "blocked", read["summary"])
         if norm in RESET:
             kind = "reset"
             r = T.reset_demo(ctx)
@@ -499,7 +603,7 @@ def handle(payload: dict, context, run_agent):
                    f"Demo reset: removed {r['removed_bookings']} demo booking(s) and all approvals; the demo clock is back to 1 Dec 2026, 10:00 Riyadh time.")
             _record("reset_demo (server)", "ok", f"removed {r['removed_bookings']} demo bookings")
             return done(msg)
-        if norm in SIMULATE:
+        if norm in SIMULATE or (read and read["result"] == "rescue"):
             kind = "rescue"
             try:
                 info = T.simulate_airline_cancellation(ctx)
@@ -509,10 +613,21 @@ def handle(payload: dict, context, run_agent):
             content = (f"[SYSTEM EVENT, not from the traveler] The airline cancelled the outbound flight {info['flight_number']} "
                        f"(booking {info['booking_id']}, trip {info['trip_id']}) on {info['date']}. The demo clock is now "
                        f"{ctx.now().strftime('%A %Y-%m-%d %H:%M')} Riyadh time. Start the rescue. Reply in {'Arabic' if lang == 'ar' else 'English'}.")
+        elif read:
+            ctx.readonly = True
+            content = (f"[server] The traveler shared an airline notice. Our code read {json.dumps(airline, ensure_ascii=False)} and decided: "
+                       f"{read['reason']}. Booking tools are disabled for this turn. Call get_my_trip, then explain this in two or three "
+                       f"sentences and say what the traveler can check. Reply in {'Arabic' if lang == 'ar' else 'English'}.")
         else:
             pend = approvals.pending(ctx.state, traveler)
             if approvals.is_explicit_approval(text):
-                if len(pend) == 1:
+                if len(pend) == 1 and not approvals.approval_fits(text, pend[0]["action"]):
+                    ctx.readonly = True
+                    _record("record_approval (server)", "blocked", f"the words do not match the waiting action {pend[0]['action']}: nothing recorded")
+                    note = (f"\n\n[server] The traveler's words do not match the action waiting for approval ({pend[0]['action']}). "
+                            "No approval was recorded, nothing was changed, and booking tools are disabled for this turn. "
+                            "In one or two sentences, say what is waiting and ask what they want to do.")
+                elif len(pend) == 1:
                     a = approvals.approve(ctx.state, traveler, pend[0]["pending_id"])
                     _record("record_approval (server)", "ok", f"approval for {a['action']} on {a['target_id']} ({a['total']})")
                     note = (f"\n\n[server] Approval recorded for action {a['action']} on {a['target_id']} (total {a['total']}). "
@@ -531,7 +646,8 @@ def handle(payload: dict, context, run_agent):
         gen = int(ctx.state.read().get("generation", 0))
         try:
             reply, used = run_agent(payload, context, [{"text": content}], local_tools=local_tools(),
-                                    system_extra=system_extra(ctx, lang), session_suffix=f"g{gen}", wrap=wrap_gateway)
+                                    system_extra=system_extra(ctx, lang), session_suffix=f"g{gen}", wrap=wrap_gateway,
+                                    hooks=[_live_hook()])
         finally:
             _CTX = None
         return done(reply, used)

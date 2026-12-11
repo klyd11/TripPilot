@@ -18,11 +18,11 @@ from datetime import datetime
 
 from botocore.config import Config
 
-from . import approvals, config, tools
+from . import approvals, config, extras, tools
 from .bookings import DynamoBookings
 from .data_access import KitData
 from .service import Busy
-from .state import DynamoState
+from .state import DynamoState, LiveSteps
 
 RUNTIME_ARN = os.getenv(
     "TRIPPILOT_AGENT_RUNTIME_ARN",
@@ -69,8 +69,8 @@ class AgentCoreService:
         return tools.Ctx(data=self.data, state=self.state, bookings=self.bookings, traveler_id=self.traveler_id)
 
     # ------------------------------------------------------------ calling AgentCore
-    def _invoke(self, text: str) -> dict:
-        body = json.dumps({"prompt": text, "actor_id": self.traveler_id, "format": "json"}, ensure_ascii=False)
+    def _invoke(self, text: str, extra: dict | None = None) -> dict:
+        body = json.dumps({"prompt": text, "actor_id": self.traveler_id, "format": "json", **(extra or {})}, ensure_ascii=False)
         r = self.client.invoke_agent_runtime(agentRuntimeArn=RUNTIME_ARN, runtimeSessionId=self.session,
                                              payload=body.encode("utf-8"), contentType="application/json",
                                              accept="application/json")
@@ -96,7 +96,7 @@ class AgentCoreService:
         now = datetime.now().astimezone().isoformat(timespec="seconds")
         return [{"run_id": run_id, "sequence": i, "time": now, **e} for i, e in enumerate(evs, 1)]
 
-    def _launch(self, kind: str, text: str, shown: str, role: str = "user") -> dict:
+    def _launch(self, kind: str, text: str, shown: str, role: str = "user", extra: dict | None = None) -> dict:
         with self._lock:
             if any(r["status"] == "running" for r in self.runs.values()):
                 raise Busy("The agent is still working on the previous request.")
@@ -104,14 +104,14 @@ class AgentCoreService:
             self.runs[run_id] = {"run_id": run_id, "kind": kind, "status": "running", "started": time.time(),
                                  "duration_s": None, "reply": None, "error": None, "events": []}
             self.transcript.append({"role": role, "text": shown, "kind": "message"})
-        threading.Thread(target=self._execute, args=(run_id, text), daemon=True).start()
+        threading.Thread(target=self._execute, args=(run_id, text, extra), daemon=True).start()
         return {"run_id": run_id}
 
-    def _execute(self, run_id: str, text: str) -> None:
+    def _execute(self, run_id: str, text: str, extra: dict | None = None) -> None:
         run = self.runs[run_id]
         try:
-            res = self._invoke(text)
-            run.update(status="done", reply=res.get("reply"), events=self._events(run_id, res),
+            res = self._invoke(text, {**(extra or {}), "run_id": run_id})
+            run.update(status="done", reply=res.get("reply"), events=self._live(run_id) or self._events(run_id, res),
                        duration_s=res.get("seconds"), kind=res.get("kind") or run["kind"])
             self.transcript.append({"role": "assistant", "text": res.get("reply") or "", "kind": "message"})
         except Exception as e:  # report plainly, never invent a result
@@ -132,6 +132,19 @@ class AgentCoreService:
             raise approvals.ApprovalError("Nothing is waiting for approval.")
         phrase = PHRASES.get(lang, PHRASES["en"]).get(p[0]["action"], PHRASES[lang if lang in PHRASES else "en"]["confirm_trip"])
         return self._launch("approval", phrase, phrase)
+
+    def scan(self, image_b64: str, media_type: str, lang: str = "en") -> dict:
+        """A photo of an airline notice. The agent on AgentCore reads it; this server does not store it."""
+        shown = "صورة إشعار شركة الطيران" if lang == "ar" else "Photo of the airline notice"
+        return self._launch("scan", "", shown, extra={"image_b64": image_b64, "media_type": media_type, "lang": lang})
+
+    def _live(self, run_id: str) -> list[dict]:
+        """Steps the agent has written to DynamoDB so far for this run."""
+        try:
+            steps = LiveSteps(self.traveler_id, run_id, self.state._table).read()
+        except Exception:  # the final response still carries the steps
+            return []
+        return [{"run_id": run_id, "sequence": i, **s} for i, s in enumerate(steps, 1)]
 
     def reject(self, lang: str = "en") -> dict:
         phrase = PHRASES.get(lang, PHRASES["en"])["no"]
@@ -155,7 +168,8 @@ class AgentCoreService:
         r = self.runs.get(run_id)
         if not r:
             return {"run_id": run_id, "status": "unknown", "events": []}
-        return {**{k: v for k, v in r.items() if k != "events"}, "events": [e for e in r["events"] if e["sequence"] > after]}
+        events = self._live(run_id) if r["status"] == "running" else r["events"]
+        return {**{k: v for k, v in r.items() if k != "events"}, "events": [e for e in events if e["sequence"] > after]}
 
     # ------------------------------------------------------------ page state, read from DynamoDB
     def snapshot(self) -> dict:
@@ -177,5 +191,6 @@ class AgentCoreService:
             "rescue_summary": s["flags"].get("rescue_summary"),
             "rescue_seconds": rescue["duration_s"] if rescue else None,
             "transcript": list(self.transcript), "traveler": self.data.traveler(self.traveler_id),
-            "simulated": True, "backend": "agentcore", "runtime_arn": RUNTIME_ARN, "session": self.session,
+            **extras.page_extras(ctx, s["flags"], trip),
+            "simulated": True, "backend": "agentcore",
         }

@@ -106,10 +106,19 @@ def test_exactly_one_pending_action_is_needed_to_approve(ctx):
 
 
 def test_explicit_approval_phrases():
-    for ok in ("Yes, book it", "yes book it", "نعم، احجز", "Yes, rebook it"):
+    for ok in ("Yes, book it", "yes book it", "نعم، احجز", "نعم، احجزها", "Yes, rebook it"):
         assert approvals.is_explicit_approval(ok), ok
     for no in ("yes", "what is the price?", "maybe book it later please think about it more", "نعم"):
         assert not approvals.is_explicit_approval(no), no
+
+
+def test_approval_words_must_match_the_action():
+    fits = approvals.approval_fits
+    assert fits("Yes, book it", "confirm_trip") and fits("نعم، احجزها", "confirm_trip")
+    assert fits("Yes, rebook me", "rebook") and fits("نعم، أعد حجزي", "rebook") and fits("Yes, go ahead", "rebook")
+    assert fits("Yes, refund it", "cancel_booking") and fits("نعم، ألغِ الحجز", "cancel_trip") and fits("نعم، تابع", "cancel_booking")
+    assert not fits("Yes, cancel it", "confirm_trip") and not fits("نعم، ألغِ الحجز", "confirm_trip")
+    assert not fits("Yes, book it", "cancel_trip") and not fits("نعم، استرد المبلغ", "rebook")
 
 
 # 7

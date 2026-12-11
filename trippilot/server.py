@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import approvals, config, tools
 from .service import EXAMPLE, Busy, Service
@@ -30,6 +30,12 @@ def svc():
 
 class Chat(BaseModel):
     message: str
+    lang: str = "en"
+
+
+class Scan(BaseModel):
+    image_b64: str = Field(max_length=5_000_000)
+    media_type: str = "image/jpeg"
     lang: str = "en"
 
 
@@ -70,6 +76,11 @@ def chat(b: Chat):
     return _guard(lambda: svc().chat(b.message, b.lang))
 
 
+@app.post("/api/scan")
+def scan(b: Scan):
+    return _guard(lambda: svc().scan(b.image_b64, b.media_type, b.lang))
+
+
 @app.get("/api/runs/{run_id}")
 def run(run_id: str, after: int = 0):
     return svc().run_status(run_id, after)
@@ -106,3 +117,10 @@ app.mount("/static", StaticFiles(directory=WEB), name="static")
 @app.get("/")
 def index():
     return FileResponse(WEB / "index.html")
+
+
+@app.get("/{page}")
+def page(page: str):
+    if page not in ("ar", "signs", "notice"):
+        raise HTTPException(404, "Not found")
+    return FileResponse(WEB / f"{page}.html")

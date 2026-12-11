@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AR guide - TripPilot for GITEX</title>
+<link rel="stylesheet" href="/static/ar.css">
+</head>
+<body>
+<video id="video" playsinline muted aria-hidden="true"></video>
+<canvas id="overlay" aria-hidden="true"></canvas>
+<header>
+  <a id="close" class="btn" href="/"></a>
+  <h1 id="title"></h1>
+  <span class="tag" id="sample"></span>
+</header>
+<p id="hint" class="hint" role="status" aria-live="polite"></p>
+<section id="panel" class="panel" hidden aria-live="polite">
+  <div>
+    <h2 id="p-name"></h2>
+    <p id="p-meta"></p>
+    <p id="p-match"></p>
+    <p id="p-plan" class="plan"></p>
+  </div>
+  <button id="add" type="button" class="btn primary"></button>
+</section>
+<section id="fallback" class="fallback" hidden>
+  <p id="fb-note"></p>
+  <ul id="list"></ul>
+</section>
+<p id="result" class="result" role="status" aria-live="polite" hidden></p>
+<script src="/static/vendor/jsQR.js"></script>
+<script src="/static/ar.js"></script>
+</body>
+</html>

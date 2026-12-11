@@ -1,7 +1,11 @@
 {
   "sample_data": true,
-  "note": "GITEX dates and venues from the hackathon brief. The meeting is sample data. No speakers, sessions, stands or opening hours are included on purpose.",
-  "city": {"code": "DXB", "name": "Dubai", "timezone": "Asia/Dubai"},
+  "note": "GITEX dates and venues from the hackathon brief. The meeting, stands and airline status are sample data. No real exhibitors, speakers, sessions or opening hours are included on purpose.",
+  "city": {
+    "code": "DXB",
+    "name": "Dubai",
+    "timezone": "Asia/Dubai"
+  },
   "events": [
     {
       "name": "GITEX Summit",
@@ -27,5 +31,75 @@
     "sample": true
   },
   "min_buffer_minutes": 120,
-  "buffer_note": "Planning assumption: at least 120 minutes between landing and the meeting."
+  "buffer_note": "Planning assumption: at least 120 minutes between landing and the meeting.",
+  "sample_stands": [
+    {
+      "id": "S1",
+      "name": "Noor AI Labs",
+      "topics": [
+        "AI"
+      ],
+      "hall": "Hall 1"
+    },
+    {
+      "id": "S2",
+      "name": "PayBridge",
+      "topics": [
+        "fintech"
+      ],
+      "hall": "Hall 2"
+    },
+    {
+      "id": "S3",
+      "name": "CipherDune",
+      "topics": [
+        "cybersecurity"
+      ],
+      "hall": "Hall 2"
+    },
+    {
+      "id": "S4",
+      "name": "MedPulse",
+      "topics": [
+        "health"
+      ],
+      "hall": "Hall 3"
+    },
+    {
+      "id": "S5",
+      "name": "SkyStack",
+      "topics": [
+        "cloud"
+      ],
+      "hall": "Hall 1"
+    },
+    {
+      "id": "S6",
+      "name": "RoboWadi",
+      "topics": [
+        "robotics"
+      ],
+      "hall": "Hall 4"
+    },
+    {
+      "id": "S7",
+      "name": "LedgerLeaf",
+      "topics": [
+        "fintech",
+        "AI"
+      ],
+      "hall": "Hall 2"
+    },
+    {
+      "id": "S8",
+      "name": "VoiceOasis",
+      "topics": [
+        "AI"
+      ],
+      "hall": "Hall 3"
+    }
+  ],
+  "simulated_airline_status": {
+    "GH211|2026-12-07": "cancelled"
+  }
 }

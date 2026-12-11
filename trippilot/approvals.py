@@ -90,7 +90,7 @@ def consume(state: State, traveler_id: str, action: str, target_id: str, total: 
 _YES_EN = re.compile(r"^(yes|yep|yeah|ok|okay|sure)\b[\s,.!-]*(please[\s,.!-]*)?"
                      r"(book( it| me)?|confirm( it)?|rebook( it| me)?|go ahead|proceed|do it|refund( it| me)?|cancel( it)?)?[\s.!]*$",
                      re.I)
-_YES_AR = re.compile(r"^نعم[\s،,.!]*(من فضلك[\s،,.!]*)?(احجز(ه)?|أكد(ه)?|اكد(ه)?|أعد الحجز|أعد حجزي|تابع|موافق|استرد المبلغ|(ألغ|الغ)\S*( الحجز| الرحلة)?)?[\s.!]*$")
+_YES_AR = re.compile(r"^نعم[\s،,.!]*(من فضلك[\s،,.!]*)?(احجز(ه|ها|هما|هم|لي)?|أكد(ه|ها)?|اكد(ه|ها)?|أعد الحجز|أعد حجزي|تابع|موافق|استرد المبلغ|(ألغ|الغ)\S*( الحجز| الرحلة)?)?[\s.!]*$")
 _NO = re.compile(r"^(no|not now|لا|ليس الآن|cancel that)\b", re.I)
 
 
@@ -102,6 +102,19 @@ def is_explicit_approval(text: str) -> bool:
         # a bare "yes" is too vague; require a verb that says what is approved
         return bool(re.search(r"book|confirm|rebook|go ahead|proceed|do it|refund|cancel|احجز|أكد|اكد|أعد|تابع|موافق|استرد|ألغ|الغ", t, re.I))
     return False
+
+
+_CANCEL = re.compile(r"cancel|ألغ|الغ", re.I)
+_REFUND = re.compile(r"refund|استرد", re.I)
+_BOOK = re.compile(r"book|احجز|أعد", re.I)
+
+
+def approval_fits(text: str, action: str) -> bool:
+    """The words must match the action: "Yes, cancel it" never approves a booking, "Yes, book it" never a cancellation."""
+    undo = action in ("cancel_booking", "cancel_booking_kit", "cancel_trip")
+    if _CANCEL.search(text or "") or _REFUND.search(text or ""):
+        return undo
+    return not (undo and _BOOK.search(text or ""))
 
 
 def is_refusal(text: str) -> bool:

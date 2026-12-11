@@ -68,11 +68,11 @@ def _tools_used(messages):
     return [{"tool": n.split("___")[-1], "status": status.get(i, "unknown")} for i, n in calls]
 
 
-def run_agent(payload, context, content, local_tools=(), system_extra="", session_suffix="", wrap=None):
+def run_agent(payload, context, content, local_tools=(), system_extra="", session_suffix="", wrap=None, hooks=()):
     """The kit's agent run. TripPilot for GITEX passes extra local tools, prompt, session suffix and a
     Gateway tool filter. Returns (reply, tools used)."""
     prompt = f"{SYSTEM_PROMPT}\nToday is {date.today().isoformat()}.{system_extra}"
-    kwargs = {"model": model, "system_prompt": prompt, "tools": list(local_tools)}
+    kwargs = {"model": model, "system_prompt": prompt, "tools": list(local_tools), "hooks": list(hooks)}
     session_manager = _session_manager(payload, context, session_suffix)
     if session_manager:
         kwargs["session_manager"] = session_manager

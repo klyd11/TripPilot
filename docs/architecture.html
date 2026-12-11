@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>TripPilot for GITEX: architecture</title>
+<style>
+@page{size:297mm 210mm;margin:0}
+*{box-sizing:border-box}html,body{margin:0}
+svg{display:block;width:297mm;height:209mm}
+text{font-family:"IBM Plex Sans","Segoe UI",Arial,sans-serif;fill:#10233f}
+.t{font-size:20px;font-weight:700}.s{font-size:15.5px}.h{font-size:34px;font-weight:700}.z{font-size:17px;font-weight:700;fill:#00707c}.l{font-size:14.5px;fill:#3b4b63}
+.b{fill:#fff;stroke:#10233f;stroke-width:2}.o{fill:#e3f3f4;stroke:#00707c;stroke-width:3}.zone{fill:none;stroke:#00707c;stroke-width:2;stroke-dasharray:8 6}
+.a{fill:none;stroke:#10233f;stroke-width:2.5;marker-end:url(#m)}.d{stroke-dasharray:6 5}
+</style></head><body>
+<svg viewBox="0 0 1188 836" role="img" aria-label="Architecture: web page and local server call TripPilotAgent on AgentCore Runtime, which uses Claude Sonnet 5.5, our tools, and the kit tools through AgentCore Gateway and Lambda">
+<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#10233f"/></marker></defs>
+<text class="h" x="40" y="58">TripPilot for GITEX: architecture</text>
+<text class="s" x="40" y="88">The agent plans the trip, the traveler approves, and code checks the approval before anything is booked.</text>
+
+<rect class="zone" x="30" y="120" width="250" height="520" rx="12"/><text class="z" x="46" y="148">Runs on a laptop</text>
+<rect class="zone" x="310" y="120" width="848" height="520" rx="12"/><text class="z" x="326" y="148">AWS, us-west-2</text>
+
+<rect class="o" x="50" y="185" width="210" height="130" rx="12"/><text class="t" x="66" y="217">Web page</text><text class="s" x="66" y="243">Chat, trip, approval</text><text class="s" x="66" y="265">Notice scan, AR guide</text><text class="s" x="66" y="287">English and Arabic</text>
+<rect class="o" x="50" y="395" width="210" height="110" rx="12"/><text class="t" x="66" y="427">FastAPI server</text><text class="s" x="66" y="453">Keeps AWS credentials</text><text class="s" x="66" y="475">out of the browser</text>
+<path class="a" d="M155 315V393"/>
+
+<rect class="b" x="345" y="175" width="300" height="350" rx="12"/><text class="t" x="363" y="207">AgentCore Runtime</text><text class="s" x="363" y="231">TripPilotAgent</text>
+<rect class="o" x="363" y="250" width="264" height="104" rx="12"/><text class="t" x="379" y="281">Approval check</text><text class="s" x="379" y="306">Reads the message before</text><text class="s" x="379" y="328">the model does</text>
+<rect class="o" x="363" y="372" width="264" height="134" rx="12"/><text class="t" x="379" y="403">Our tools</text><text class="s" x="379" y="428">Meeting check, rescue, Plan B,</text><text class="s" x="379" y="450">GITEX visits, trip plans,</text><text class="s" x="379" y="472">draft messages</text>
+<path class="a" d="M260 450H343"/>
+
+<rect class="b" x="870" y="175" width="265" height="80" rx="12"/><text class="t" x="886" y="207">Claude Sonnet 5.5</text><text class="s" x="886" y="232">Amazon Bedrock</text>
+<path class="a" d="M645 215H868"/><text class="l" x="690" y="205">reasoning</text>
+<rect class="b" x="690" y="300" width="150" height="90" rx="12"/><text class="t" x="704" y="332">Gateway</text><text class="s" x="704" y="357">AgentCore</text>
+<path class="a" d="M645 345H688"/>
+<rect class="b" x="905" y="300" width="230" height="90" rx="12"/><text class="t" x="921" y="332">Lambda</text><text class="s" x="921" y="357">The kit's 9 tools</text>
+<path class="a" d="M840 345H903"/>
+<rect class="b" x="690" y="440" width="205" height="90" rx="12"/><text class="t" x="704" y="472">DynamoDB</text><text class="s" x="704" y="497">Flights, hotels, trips</text>
+<rect class="b" x="925" y="440" width="210" height="90" rx="12"/><text class="t" x="941" y="472">Knowledge Base</text><text class="s" x="941" y="497">Travel policies</text>
+<path class="a" d="M645 485H688"/><path class="a" d="M960 390L865 438"/><path class="a" d="M1030 390V438"/>
+
+<rect class="b" x="345" y="560" width="240" height="62" rx="12"/><text class="t" x="361" y="586">AgentCore Memory</text><text class="s" x="361" y="609">Conversation, preferences</text>
+<rect class="b" x="615" y="560" width="240" height="62" rx="12"/><text class="t" x="631" y="586">AgentCore Identity</text><text class="s" x="631" y="609">Token for the Gateway</text>
+<path class="a d" d="M465 525V558"/><path class="a d" d="M600 525L660 558"/>
+
+<text class="t" x="40" y="690">How a booking happens</text>
+<text class="s" x="40" y="718">1. The agent checks flights against the meeting and holds the best trip.   2. The traveler says "Yes, book it".</text>
+<text class="s" x="40" y="742">3. Code records one approval for that exact total.   4. The booking tool runs only if the approval matches.</text>
+<rect class="o" x="40" y="772" width="26" height="18" rx="4"/><text class="s" x="76" y="787">Built by our team</text><rect class="b" x="230" y="772" width="26" height="18" rx="4"/><text class="s" x="266" y="787">Starter kit and AWS services</text>
+<text class="s" x="520" y="787">Bookings, the cancellation, stands and signs are simulated or sample data.</text>
+</svg></body></html>

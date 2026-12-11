@@ -1,0 +1,30 @@
+:root{--ink:#10233f;--main:#00707c;--saved:#0b7a4b;--line:#d5dde8;--page:#f6f8fb}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{font-family:"IBM Plex Sans","IBM Plex Sans Arabic",system-ui,"Segoe UI",Tahoma,Arial,sans-serif;font-size:18px;line-height:1.4;background:#0b1626;color:var(--ink);overflow:hidden}
+#video,#overlay{position:fixed;inset:0;width:100%;height:100%}
+#video{object-fit:cover}
+#overlay{pointer-events:none}
+:focus-visible{outline:3px solid #ffbf00;outline-offset:2px}
+header{position:fixed;inset:0 0 auto 0;display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;padding:.7rem 1rem;background:#fff;border-bottom:1px solid var(--line);z-index:3}
+h1{font-size:1.2rem;margin:0}
+.tag{margin-inline-start:auto;font-size:1rem;color:#5b3a00;background:#fff4d6;border:1px solid #e0b64a;border-radius:8px;padding:.15rem .6rem}
+.btn{font:inherit;font-weight:600;min-height:44px;padding:.5rem 1rem;border:2px solid var(--main);border-radius:12px;background:#fff;color:var(--main);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.btn.primary{background:var(--main);color:#fff}
+.btn:disabled{opacity:.6;cursor:not-allowed}
+.hint,.result{position:fixed;z-index:2;inset-inline:1rem;margin:0 auto;width:fit-content;max-width:min(46rem,calc(100% - 2rem));background:#fff;border:1px solid var(--line);border-radius:12px;padding:.6rem 1rem}
+.hint{top:5.2rem}
+.result{bottom:11rem;max-height:34vh;overflow:auto;white-space:pre-wrap;z-index:4}
+.panel{position:fixed;inset:auto 0 0 0;z-index:3;display:flex;gap:1rem;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#fff;border-top:1px solid var(--line);padding:1rem 1.25rem calc(1rem + env(safe-area-inset-bottom))}
+.panel h2{margin:0;font-size:1.6rem}
+.panel p{margin:.1rem 0}
+.plan{font-weight:700;color:var(--saved)}
+.plan.out{color:#8a4b00}
+.panel .btn{font-size:1.2rem;padding:.75rem 1.5rem}
+.fallback{position:fixed;inset:4.6rem 0 0 0;background:var(--page);overflow:auto;padding:1rem;z-index:1}
+.fallback ul{list-style:none;margin:0 auto;padding:0 0 13rem;max-width:52rem}
+.fallback>p{max-width:52rem;margin:0 auto 1rem}
+.fallback li{display:flex;gap:1rem;flex-wrap:wrap;align-items:center;justify-content:space-between;background:#fff;border:1px solid var(--line);border-radius:12px;padding:.9rem 1rem;margin-bottom:.7rem}
+.fallback li strong{display:block;font-size:1.15rem}
+.fallback li span{display:block}

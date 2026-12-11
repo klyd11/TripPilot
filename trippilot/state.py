@@ -153,3 +153,34 @@ class DynamoState(State):
             d.update(_default())
             d["generation"] = gen
         self.mutate(fn)
+
+
+class LiveSteps:
+    """Tool steps of the run in progress, one item in the bookings table, so the page can show them live.
+    Best effort: a failed write never stops the agent. Holds no model reasoning and no credentials."""
+
+    def __init__(self, traveler_id: str, run_id: str, table=None):
+        from . import config
+        self._table = table if table is not None else config.resource("dynamodb").Table(config.ssm_param("bookings-table"))
+        self.key = f"STEPS#{config.APP_TAG}#{traveler_id}"
+        self._tag = config.APP_TAG + "-steps"
+        self.run_id = run_id
+        self._steps: list[dict] = []
+        self._lock = threading.Lock()
+
+    def add(self, tool: str, status: str, summary: str) -> None:
+        with self._lock:
+            self._steps.append({"tool": tool.replace(" (server)", ""), "status": status, "summary": summary,
+                                "time": datetime.now().astimezone().isoformat(timespec="seconds")})
+            try:
+                self._table.put_item(Item={"booking_id": self.key, "trip_id": "-", "traveler_id": "-", "type": "steps",
+                                           "status": "STEPS", "demo_app": self._tag,
+                                           "steps_json": json.dumps({"run_id": self.run_id, "steps": self._steps}, ensure_ascii=False)})
+            except Exception:  # noqa: BLE001
+                pass
+
+    def read(self) -> list[dict]:
+        """Steps written so far for this run id."""
+        it = self._table.get_item(Key={"booking_id": self.key}, ConsistentRead=True).get("Item")
+        data = json.loads(it["steps_json"]) if it else {}
+        return data.get("steps", []) if data.get("run_id") == self.run_id else []

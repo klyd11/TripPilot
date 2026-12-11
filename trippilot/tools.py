@@ -225,7 +225,7 @@ def get_traveler_profile(ctx: Ctx) -> dict:
 
 
 def get_event_info(ctx: Ctx) -> dict:
-    ev = dict(event_data())
+    ev = {k: v for k, v in event_data().items() if k not in ("sample_stands", "simulated_airline_status")}
     ev["summary"] = "Read GITEX dates and venues and the sample meeting (8 Dec 14:00 Dubai, sample data)"
     return ev
 
@@ -561,6 +561,8 @@ def build_day_plan(ctx: Ctx, trip_id: str) -> dict:
             add(d.isoformat(), "", note + ". Opening hours are not in our data; check the organiser.")
             d += timedelta(days=1)
     add(m["date"], m["time"], f"{m['title']} at {m['venue']}")
+    for v in (ctx.state.read()["flags"].get("visits") or {}).get("visits", []):
+        add(v["date"], v["start"], f"Visit {v['name']}, {v['hall']} (sample stand)")
     plan = [{"date": d, "items": sorted(items, key=lambda i: (i["time"] == "", i["time"]))} for d, items in sorted(days.items())]
     return {"trip_id": trip_id, "days": plan, "sample_meeting": True,
             "summary": f"Built a day-by-day plan for {len(plan)} days"}
