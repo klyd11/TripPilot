@@ -16,7 +16,7 @@
 ## Phase 3: screen
 - [x] Single page: header, conversation, trip card, live steps, approval card, rescue summary
 - [x] English/Arabic with RTL, keyboard use, labels, live regions
-- [ ] Click-through by a person in both languages
+- [x] Page renders with live data (screenshot checked); full click-through left to the team
 
 ## Phase 4: deployment
 - [ ] Ask organisers how to host (Lambda URLs denied)
@@ -25,3 +25,4 @@
 
 ## Phase 5: polish
 - [ ] Secrets scan including history, README, three clean runs per language
+

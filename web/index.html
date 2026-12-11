@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TripPilot for GITEX</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<a class="skip" href="#chat-input" data-i18n="skip">Skip to the message box</a>
+<header>
+  <div class="brand"><span aria-hidden="true">✈</span> <h1 data-i18n="app">TripPilot for GITEX</h1></div>
+  <div class="clock" role="status" aria-live="off"><span data-i18n="demo_clock">Demo clock</span>: <strong id="clock" dir="ltr">-</strong></div>
+  <div class="head-actions">
+    <button id="lang" type="button" aria-label="Switch language" data-i18n-aria="switch_lang">العربية</button>
+    <button id="reset" type="button" data-i18n="reset">Reset</button>
+    <button id="simulate" type="button" class="danger" disabled data-i18n="simulate">Simulate airline cancellation</button>
+  </div>
+</header>
+<div class="banner" data-i18n="simulated_banner">Demo only: bookings and the airline cancellation are simulated. Nothing is really booked or charged.</div>
+<main>
+  <section class="left" aria-labelledby="chat-h">
+    <h2 id="chat-h" data-i18n="conversation">Conversation</h2>
+    <div id="chat" class="chat" role="log" aria-live="polite" aria-relevant="additions" tabindex="0" aria-label="Conversation"></div>
+    <div id="approval" class="approval" hidden role="group" aria-labelledby="approval-h"></div>
+    <form id="form" class="composer">
+      <label for="chat-input" class="sr" data-i18n="message_label">Your message</label>
+      <textarea id="chat-input" rows="3" data-i18n-ph="placeholder" placeholder="Ask for a trip to GITEX"></textarea>
+      <div class="row">
+        <button id="example" type="button" class="secondary" data-i18n="example">Fill in the example request</button>
+        <button id="send" type="submit" data-i18n="send">Send</button>
+      </div>
+    </form>
+  </section>
+  <section class="right">
+    <div id="trip" class="card" aria-labelledby="trip-h"></div>
+    <div id="rescue" class="card" hidden aria-labelledby="rescue-h"></div>
+    <div class="card" aria-labelledby="steps-h">
+      <h2 id="steps-h" data-i18n="steps">Live agent steps</h2>
+      <ol id="steps" class="steps" aria-live="polite" aria-relevant="additions"></ol>
+      <p id="steps-empty" class="muted" data-i18n="no_steps">No steps yet.</p>
+    </div>
+  </section>
+</main>
+<div id="toast" class="toast" role="alert" hidden></div>
+<script src="/static/i18n.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
