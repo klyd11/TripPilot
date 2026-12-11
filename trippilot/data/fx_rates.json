@@ -1,0 +1,18 @@
+{
+  "note": "Fixed sample rates for the workshop. Every converted amount is indicative only.",
+  "per_usd": {
+    "USD": 1,
+    "SAR": 3.75,
+    "AED": 3.6725,
+    "QAR": 3.64,
+    "KWD": 0.307,
+    "BHD": 0.376,
+    "OMR": 0.385,
+    "GBP": 0.79,
+    "EUR": 0.92,
+    "SGD": 1.34,
+    "INR": 83.2,
+    "EGP": 48.5,
+    "TRY": 32.0
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "sample_data": true,
+  "note": "GITEX dates and venues from the hackathon brief. The meeting is sample data. No speakers, sessions, stands or opening hours are included on purpose.",
+  "city": {"code": "DXB", "name": "Dubai", "timezone": "Asia/Dubai"},
+  "events": [
+    {
+      "name": "GITEX Summit",
+      "start": "2026-12-07",
+      "end": "2026-12-07",
+      "venue": "Dubai World Trade Centre",
+      "access": "invitation only"
+    },
+    {
+      "name": "GITEX GLOBAL Expo",
+      "start": "2026-12-08",
+      "end": "2026-12-11",
+      "venue": "Dubai Exhibition Centre, Expo City Dubai",
+      "access": null
+    }
+  ],
+  "meeting": {
+    "title": "Customer meeting (sample data)",
+    "date": "2026-12-08",
+    "time": "14:00",
+    "timezone": "Asia/Dubai",
+    "venue": "GITEX GLOBAL Expo, Dubai Exhibition Centre, Expo City Dubai",
+    "sample": true
+  },
+  "min_buffer_minutes": 120,
+  "buffer_note": "Planning assumption: at least 120 minutes between landing and the meeting."
+}
