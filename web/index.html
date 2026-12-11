@@ -4,44 +4,98 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TripPilot for GITEX</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <a class="skip" href="#chat-input" data-i18n="skip">Skip to the message box</a>
 <header>
-  <div class="brand"><span aria-hidden="true">✈</span> <h1 data-i18n="app">TripPilot for GITEX</h1></div>
-  <div class="clock" role="status" aria-live="off"><span data-i18n="demo_clock">Demo clock</span>: <strong id="clock" dir="ltr">-</strong></div>
-  <div class="head-actions">
-    <button id="lang" type="button" aria-label="Switch language" data-i18n-aria="switch_lang">العربية</button>
+  <h1 data-i18n="app">TripPilot for GITEX</h1>
+  <div class="clock"><span data-i18n="demo_clock">Demo clock</span> <strong id="clock">-</strong></div>
+  <nav class="head-actions">
+    <a href="/ar" target="_blank" rel="noopener" data-i18n="ar_guide">AR guide</a>
+    <a href="/signs" target="_blank" rel="noopener" data-i18n="signs">Stand signs</a>
+    <button id="lang" type="button" data-i18n-aria="switch_lang" aria-label="Switch language">العربية</button>
     <button id="reset" type="button" data-i18n="reset">Reset</button>
     <button id="simulate" type="button" class="danger" disabled data-i18n="simulate">Simulate airline cancellation</button>
-  </div>
+  </nav>
 </header>
-<div class="banner" data-i18n="simulated_banner">Demo only: bookings and the airline cancellation are simulated. Nothing is really booked or charged.</div>
+
+<section id="hero" class="hero h-none" aria-labelledby="hero-title">
+  <div class="hero-top">
+    <div role="status" aria-live="polite">
+      <h2 id="hero-title">-</h2>
+      <p id="hero-sub"></p>
+    </div>
+    <div id="hero-num" class="hero-num" hidden><strong id="hero-num-v"></strong><span data-i18n="time_before">before the meeting</span></div>
+  </div>
+  <div class="tl-scroll" id="tl-scroll" tabindex="0" role="group" data-i18n-aria="timeline" aria-label="Trip timeline">
+    <div class="tl" id="tl">
+      <div class="tl-days" id="tl-days"></div>
+      <div class="tl-body" id="tl-body">
+        <div class="meet" id="meet"><span class="meet-tag"><b data-i18n="your_meeting">Your meeting</b> <span id="meet-time"></span></span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="plans" class="band" hidden aria-labelledby="plans-h"></section>
+<section id="approval" class="approval" hidden role="group" aria-labelledby="approval-h"></section>
+
 <main>
-  <section class="left" aria-labelledby="chat-h">
+  <section class="card col-chat" aria-labelledby="chat-h">
     <h2 id="chat-h" data-i18n="conversation">Conversation</h2>
-    <div id="chat" class="chat" role="log" aria-live="polite" aria-relevant="additions" tabindex="0" aria-label="Conversation"></div>
-    <div id="approval" class="approval" hidden role="group" aria-labelledby="approval-h"></div>
+    <form id="style-card" class="style-card" hidden aria-labelledby="style-h">
+      <h3 id="style-h" data-i18n="travel_style">Travel style</h3>
+      <fieldset><legend data-i18n="pace">Pace</legend><div class="chips" id="paces"></div></fieldset>
+      <fieldset><legend data-i18n="interests">Interests, up to 3</legend><div class="chips" id="interests"></div></fieldset>
+      <label class="budget"><span data-i18n="budget">Trip budget (SAR)</span> <input id="budget" type="number" min="500" step="100" value="4500" inputmode="numeric"></label>
+    </form>
+    <div id="chat" class="chat" role="log" aria-live="polite" aria-relevant="additions" tabindex="0" data-i18n-aria="conversation" aria-label="Conversation"></div>
+    <div id="scan-strip" class="scan-strip" hidden><img id="scan-thumb" alt=""><div><strong data-i18n="scanned">Scanned notice</strong><p id="scan-result"></p></div></div>
     <form id="form" class="composer">
+      <div class="quick">
+        <button id="example-en" type="button" class="chip" lang="en">Example request</button>
+        <button id="example-ar" type="button" class="chip" lang="ar">طلب نموذجي</button>
+        <button id="scan" type="button" class="chip" disabled data-i18n="scan">Scan airline notice</button>
+        <button id="paste" type="button" class="chip" disabled data-i18n="paste">Paste airline message</button>
+      </div>
       <label for="chat-input" class="sr" data-i18n="message_label">Your message</label>
-      <textarea id="chat-input" rows="3" data-i18n-ph="placeholder" placeholder="Ask for a trip to GITEX"></textarea>
-      <div class="row">
-        <button id="example" type="button" class="secondary" data-i18n="example">Fill in the example request</button>
+      <div class="send-row">
+        <textarea id="chat-input" rows="2" dir="auto" data-i18n-ph="placeholder" placeholder="Ask for a trip to GITEX"></textarea>
         <button id="send" type="submit" data-i18n="send">Send</button>
       </div>
     </form>
   </section>
-  <section class="right">
-    <div id="trip" class="card" aria-labelledby="trip-h"></div>
-    <div id="rescue" class="card" hidden aria-labelledby="rescue-h"></div>
-    <div class="card" aria-labelledby="steps-h">
-      <h2 id="steps-h" data-i18n="steps">Live agent steps</h2>
-      <ol id="steps" class="steps" aria-live="polite" aria-relevant="additions"></ol>
-      <p id="steps-empty" class="muted" data-i18n="no_steps">No steps yet.</p>
-    </div>
+  <div class="col-trip">
+    <section id="rescue" class="card rescue" hidden aria-labelledby="rescue-h"></section>
+    <section id="trip" class="card pass" aria-labelledby="trip-h"></section>
+    <section id="visits" class="card" hidden aria-labelledby="visits-h"></section>
+    <section id="drafts" class="card" hidden aria-labelledby="drafts-h"></section>
+    <section id="dayplan" class="card" hidden></section>
+  </div>
+  <section class="card col-steps" aria-labelledby="steps-h">
+    <h2 id="steps-h" data-i18n="steps">Agent activity</h2>
+    <div id="steps" class="steps" role="log" aria-live="polite" aria-relevant="additions" tabindex="0" aria-labelledby="steps-h"></div>
+    <p id="steps-empty" class="muted" data-i18n="no_steps">No steps yet.</p>
   </section>
 </main>
+<footer data-i18n="simulated_banner">Demo only: bookings and the airline cancellation are simulated. Nothing is really booked or charged.</footer>
+
+<dialog id="scan-dlg" aria-labelledby="scan-h">
+  <h2 id="scan-h" data-i18n="scan">Scan airline notice</h2>
+  <p class="muted" data-i18n="scan_help">Hold the cancellation notice in front of the camera, or upload a photo.</p>
+  <div class="cam"><video id="cam" autoplay playsinline muted></video><img id="shot" alt="" hidden><p id="cam-msg" class="muted" role="status"></p></div>
+  <div class="row">
+    <button id="snap-btn" type="button" data-i18n="take_photo">Take photo</button>
+    <button id="upload-btn" type="button" class="secondary" data-i18n="upload">Upload a photo</button>
+    <button id="scan-close" type="button" class="secondary" data-i18n="close">Close</button>
+  </div>
+  <input id="file" type="file" accept="image/*" hidden>
+</dialog>
 <div id="toast" class="toast" role="alert" hidden></div>
 <script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
